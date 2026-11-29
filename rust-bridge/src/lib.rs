@@ -616,7 +616,8 @@ fn shm_budget() -> usize {
 }
 
 fn is_gpu_out_of_memory(message: &str) -> bool {
-    message.contains("OutOfMemoryError") && message.contains("CUDA out of memory")
+    (message.contains("OutOfMemoryError") && message.contains("CUDA out of memory"))
+        || message.contains("MPS backend out of memory")
 }
 
 fn parse_done(response: &str) -> Option<(usize, bool)> {
@@ -1086,10 +1087,11 @@ mod tests {
     }
 
     #[test]
-    fn cuda_out_of_memory_is_recognized() {
+    fn gpu_out_of_memory_is_recognized() {
         assert!(is_gpu_out_of_memory("ERROR OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB"));
         assert!(!is_gpu_out_of_memory("ERROR MemoryError: out of memory"));
         assert!(!is_gpu_out_of_memory("ERROR RuntimeError: CUDA error: device-side assert triggered"));
+        assert!(is_gpu_out_of_memory("ERROR RuntimeError: MPS backend out of memory (MPS allocated: 32.00 MB)"));
         let failure = DaemonError::Task("ERROR OutOfMemoryError: CUDA out of memory.".to_string()).into_failure();
         assert_eq!(failure.class, GPU_OUT_OF_MEMORY);
     }

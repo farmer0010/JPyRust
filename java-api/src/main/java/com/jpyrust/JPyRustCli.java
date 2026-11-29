@@ -82,7 +82,8 @@ public final class JPyRustCli {
         out.printf("  OS        %s %s%n", os, arch);
         out.printf("  Java      %s%n", System.getProperty("java.version"));
         out.printf("  GPU       %s%n", cuda.map(v -> gpus + " NVIDIA GPU(s), driver supports CUDA " + v)
-                .orElse(mac ? "Apple GPU through MPS (torch picks it up automatically)" : "no NVIDIA GPU found (nvidia-smi)"));
+                .orElse(mac ? TorchBuilds.detectAppleChip().orElse("Apple") + " GPU through MPS (torch picks it up automatically)"
+                        : "no NVIDIA GPU found (nvidia-smi)"));
         out.printf("  Cache     %s%n", cachedPythons());
         out.println();
         out.println("Recommended");

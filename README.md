@@ -293,7 +293,9 @@ java -jar jpyrust-2.2.0.jar doctor                       # what this machine has
 java -Djpyrust.torch=cpu -jar app.jar                    # override at start, no code change
 ```
 
-A CUDA out-of-memory error throws `GpuOutOfMemoryException` and restarts that worker so the memory is released. `STATUS` and the Actuator health check report the GPU name and memory. See [Choosing versions per environment](docs/API.md#choosing-versions-per-environment) and [Command line](docs/API.md#command-line). GPU code paths are not covered by CI, which has no GPU runners.
+On Apple Silicon, `devices("mps")` (or the default device detection) runs tasks on the built-in GPU; macOS torch wheels already include MPS, so `torch(...)` stays `default`.
+
+A CUDA or MPS out-of-memory error throws `GpuOutOfMemoryException` and restarts that worker so the memory is released. `STATUS` and the Actuator health check report the GPU name and memory. See [Choosing versions per environment](docs/API.md#choosing-versions-per-environment) and [Command line](docs/API.md#command-line). GPU code paths are not covered by CI, which has no GPU runners.
 
 ---
 
