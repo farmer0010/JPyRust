@@ -1,6 +1,7 @@
 # Changelog
 
 * **Unreleased**
+    * **Feature:** OpenTelemetry tracing. With `opentelemetry-api` on the classpath (optional; JPyRust does not depend on it), `call`, `callAsync` and `callStream` create a client span and send its W3C `traceparent` to the worker, which runs the task in a server span under it when the `opentelemetry` package is installed, so Java and Python spans form one trace. `JPyRustTracing.use(openTelemetry)` picks a non-global instance such as Spring Boot's.
     * **Feature:** `bridge.proxy(MyTasks.class)` (and `JPyRustTemplate.proxy(...)`) implements a Java interface with tasks: methods map to the task of the same name or `@Task("NAME")`, take a `byte[]`, `String` or `NDArray` input and optional `args`, and return `void`, `byte[]`, `String`, `NDArray`, numbers or `boolean`, or a `CompletableFuture` or `Stream` of them. Unsupported signatures are rejected when the proxy is created.
     * **Feature:** `extras("llm")` with `llmModel(...)` serves a Hugging Face chat model from the worker on CUDA, MPS or CPU. The streaming task `LLM` takes a prompt or chat messages and yields the answer piece by piece; closing the stream stops generation. `jpyrust.llm-model` in the Spring starter, and `examples/llm-chat` relays it as Server-Sent Events.
     * **Feature:** `jpyrust.to_device(array, dtype=None, device=None)` moves a task's input array to `config["device"]` as a `torch` tensor without the `torch.from_numpy` read-only warning or an extra host copy, and returns a writable copy on `cpu`.

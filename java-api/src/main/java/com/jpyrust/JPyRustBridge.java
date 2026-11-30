@@ -638,7 +638,7 @@ public class JPyRustBridge implements AutoCloseable {
             }
             executor = asyncExecutor;
         }
-        return CompletableFuture.supplyAsync(() -> call(taskName, input, args), executor);
+        return CompletableFuture.supplyAsync(Tracing.withCurrentContext(() -> call(taskName, input, args)), executor);
     }
 
     public String sendTask(String taskType, String metadata) {
@@ -653,7 +653,15 @@ public class JPyRustBridge implements AutoCloseable {
         buffer.put(input);
         buffer.flip();
         String requestId = java.util.UUID.randomUUID().toString();
-        return invokeTask(taskName, requestId, args, buffer, input.length);
+        Tracing.Span span = Tracing.start(taskName);
+        try {
+            byte[] result = invokeTask(taskName, requestId, Tracing.args(args, span), buffer, input.length);
+            span.end(null);
+            return result;
+        } catch (RuntimeException e) {
+            span.end(e);
+            throw e;
+        }
     }
 
     static void requireSingleLine(String args) {
@@ -671,28 +679,39 @@ public class JPyRustBridge implements AutoCloseable {
         requireSingleLine(args);
         ByteBuffer buffer = ByteBuffer.allocateDirect(Math.max(input.length, 1));
         buffer.put(input).flip();
+        Tracing.Span span = Tracing.start(taskName);
         JPyRustBridge worker;
+        try {
+            worker = startStream(taskName, Tracing.args(args, span), buffer, input.length);
+        } catch (RuntimeException e) {
+            span.end(e);
+            throw e;
+        }
+        ChunkIterator chunks = new ChunkIterator(worker, taskName, span);
+        return StreamSupport.stream(Spliterators.spliteratorUnknownSize(chunks, Spliterator.ORDERED | Spliterator.NONNULL),
+                false).onClose(chunks::cancel);
+    }
+
+    private JPyRustBridge startStream(String taskName, String args, ByteBuffer buffer, int length) {
         lifecycleLock.readLock().lock();
         try {
             if (!initialized) {
                 throw new IllegalStateException("JPyRustBridge is not initialized or already closed");
             }
-            worker = idleWorkers.take();
+            JPyRustBridge worker = idleWorkers.take();
             try {
-                worker.streamStart(taskName, java.util.UUID.randomUUID().toString(), args, buffer, input.length);
+                worker.streamStart(taskName, java.util.UUID.randomUUID().toString(), args, buffer, length);
             } catch (RuntimeException e) {
                 idleWorkers.add(worker);
                 throw e;
             }
+            return worker;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new JPyRustException("Interrupted while waiting for a free Python worker", e);
         } finally {
             lifecycleLock.readLock().unlock();
         }
-        ChunkIterator chunks = new ChunkIterator(worker, taskName);
-        return StreamSupport.stream(Spliterators.spliteratorUnknownSize(chunks, Spliterator.ORDERED | Spliterator.NONNULL),
-                false).onClose(chunks::cancel);
     }
 
     public Stream<String> callStream(String taskName, String input) {
@@ -706,8 +725,8 @@ public class JPyRustBridge implements AutoCloseable {
         private final Cleaner.Cleanable cleanable;
         private byte[] pending;
 
-        ChunkIterator(JPyRustBridge worker, String taskName) {
-            this.state = new StreamState(worker, taskName);
+        ChunkIterator(JPyRustBridge worker, String taskName, Tracing.Span span) {
+            this.state = new StreamState(worker, taskName, span);
             this.cleanable = CLEANER.register(this, state);
         }
 
@@ -744,11 +763,13 @@ public class JPyRustBridge implements AutoCloseable {
 
         private final JPyRustBridge worker;
         private final String taskName;
+        private final Tracing.Span span;
         private volatile boolean finished;
 
-        StreamState(JPyRustBridge worker, String taskName) {
+        StreamState(JPyRustBridge worker, String taskName, Tracing.Span span) {
             this.worker = worker;
             this.taskName = taskName;
+            this.span = span;
         }
 
         @Override
@@ -780,7 +801,7 @@ public class JPyRustBridge implements AutoCloseable {
             try {
                 return action.get();
             } catch (RuntimeException e) {
-                finish();
+                finish(e);
                 throw e;
             } finally {
                 lifecycleLock.readLock().unlock();
@@ -788,9 +809,14 @@ public class JPyRustBridge implements AutoCloseable {
         }
 
         synchronized void finish() {
+            finish(null);
+        }
+
+        synchronized void finish(Throwable error) {
             if (!finished) {
                 finished = true;
                 idleWorkers.add(worker);
+                span.end(error);
             }
         }
     }

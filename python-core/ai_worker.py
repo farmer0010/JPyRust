@@ -9,6 +9,7 @@ import platform
 import importlib.util
 import glob
 import collections.abc
+import contextlib
 import json
 import math
 
@@ -111,7 +112,7 @@ def load_user_modules():
         for module_file in sorted(glob.glob(os.path.join(module_dir, "*.py"))):
             load_module_file(os.path.splitext(os.path.basename(module_file))[0], module_file)
     for task_name, fn in jpyrust.registered_tasks().items():
-        TASK_HANDLERS[task_name] = make_task_handler(fn)
+        TASK_HANDLERS[task_name] = make_task_handler(fn, task_name)
 
 def load_module_file(module_name, module_file):
     try:
@@ -169,14 +170,42 @@ def error_line(e):
 def is_stream(result):
     return isinstance(result, collections.abc.Iterator)
 
-def make_task_handler(fn):
+TRACEPARENT_ARG = "jpyrust-traceparent="
+_opentelemetry = None
+
+def split_traceparent(metadata):
+    if metadata and metadata[0].startswith(TRACEPARENT_ARG):
+        return metadata[0][len(TRACEPARENT_ARG):], metadata[1:]
+    return None, metadata
+
+@contextlib.contextmanager
+def task_span(name, traceparent):
+    # Java sends a W3C traceparent when the call is traced; with opentelemetry installed the task runs in a
+    # server span under it, so spans the task creates join the caller's trace.
+    global _opentelemetry
+    if _opentelemetry is None:
+        _opentelemetry = importlib.util.find_spec("opentelemetry") is not None
+    if traceparent is None or not _opentelemetry:
+        yield
+        return
+    from opentelemetry import propagate, trace
+    parent = propagate.extract({"traceparent": traceparent})
+    with trace.get_tracer("jpyrust").start_as_current_span(name, context=parent, kind=trace.SpanKind.SERVER,
+                                                           attributes={"jpyrust.task": name}):
+        yield
+
+def make_task_handler(fn, name=None):
+    name = name or fn.__name__.upper()
+
     def handle(request_id, raw_metadata):
         try:
             data, metadata, out_info = parse_input_protocol(request_id, raw_metadata)
-            result = fn(decode_input(data), " ".join(metadata))
-            if is_stream(result):
-                getattr(result, "close", lambda: None)()
-                raise TypeError("the task yields results; call it with callStream")
+            traceparent, metadata = split_traceparent(metadata)
+            with task_span(name, traceparent):
+                result = fn(decode_input(data), " ".join(metadata))
+                if is_stream(result):
+                    getattr(result, "close", lambda: None)()
+                    raise TypeError("the task yields results; call it with callStream")
             written = write_output_data(request_id, to_output_parts(result), out_info)
             return f"DONE {written}"
         except Exception as e:
@@ -185,15 +214,17 @@ def make_task_handler(fn):
     def stream(request_id, raw_metadata):
         try:
             data, metadata, out_info = parse_input_protocol(request_id, raw_metadata)
-            result = fn(decode_input(data), " ".join(metadata))
-            chunks = result if is_stream(result) else iter([result])
-            try:
-                for chunk in chunks:
-                    print(f"CHUNK {write_output_data(request_id, to_output_parts(chunk), out_info)}", flush=True)
-                    if sys.stdin.readline().strip().upper() != "NEXT":
-                        break
-            finally:
-                getattr(chunks, "close", lambda: None)()
+            traceparent, metadata = split_traceparent(metadata)
+            with task_span(name, traceparent):
+                result = fn(decode_input(data), " ".join(metadata))
+                chunks = result if is_stream(result) else iter([result])
+                try:
+                    for chunk in chunks:
+                        print(f"CHUNK {write_output_data(request_id, to_output_parts(chunk), out_info)}", flush=True)
+                        if sys.stdin.readline().strip().upper() != "NEXT":
+                            break
+                finally:
+                    getattr(chunks, "close", lambda: None)()
             return "END"
         except Exception as e:
             return error_line(e)

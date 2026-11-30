@@ -554,3 +554,20 @@ def test_llm_task_needs_the_llm_extra(tmp_path):
     finally:
         if proc.poll() is None:
             proc.kill()
+
+
+def test_traceparent_is_taken_off_the_args(tmp_path, module_dir):
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    proc = start_daemon(work_dir, module_dir)
+    try:
+        assert read_line(proc) == "READY"
+        traceparent = "jpyrust-traceparent=00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+        assert execute(proc, work_dir, "ECHO", "t1", b"hi", f"{traceparent} a b").startswith("DONE ")
+        assert json.loads(read_output_file(work_dir, "t1")) == {"text": "hi", "args": "a b"}
+        assert execute(proc, work_dir, "ECHO", "t2", b"hi", traceparent).startswith("DONE ")
+        assert json.loads(read_output_file(work_dir, "t2")) == {"text": "hi", "args": ""}
+        stop(proc)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
