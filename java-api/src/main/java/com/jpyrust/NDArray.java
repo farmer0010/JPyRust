@@ -3,7 +3,9 @@ package com.jpyrust;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -243,6 +245,43 @@ public final class NDArray {
         return npy;
     }
 
+    boolean sameLayout(NDArray other) {
+        return dtype == other.dtype && Arrays.equals(shape, other.shape);
+    }
+
+    static NDArray stack(List<NDArray> items) {
+        NDArray first = items.get(0);
+        int[] stacked = new int[first.shape.length + 1];
+        stacked[0] = items.size();
+        System.arraycopy(first.shape, 0, stacked, 1, first.shape.length);
+        NDArray array = create(first.dtype, stacked);
+        int position = array.offset;
+        for (NDArray item : items) {
+            if (!item.sameLayout(first)) {
+                throw new IllegalArgumentException("Cannot stack " + item + " onto " + first);
+            }
+            int length = item.npy.length - item.offset;
+            System.arraycopy(item.npy, item.offset, array.npy, position, length);
+            position += length;
+        }
+        return array;
+    }
+
+    List<NDArray> unstack() {
+        if (shape.length == 0) {
+            throw new JPyRustException("Cannot split a 0-dimensional array along its first axis");
+        }
+        int[] itemShape = Arrays.copyOfRange(shape, 1, shape.length);
+        int itemBytes = count(itemShape) * dtype.itemSize;
+        List<NDArray> items = new ArrayList<>(shape[0]);
+        for (int i = 0; i < shape[0]; i++) {
+            NDArray item = create(dtype, itemShape);
+            System.arraycopy(npy, offset + i * itemBytes, item.npy, item.offset, itemBytes);
+            items.add(item);
+        }
+        return items;
+    }
+
     @Override
     public boolean equals(Object other) {
         return other instanceof NDArray that && dtype == that.dtype && Arrays.equals(shape, that.shape)
@@ -282,6 +321,11 @@ public final class NDArray {
             throw new IllegalArgumentException("Shape " + shapeTuple(resolved) + " needs " + count(resolved)
                     + " values, got " + length);
         }
+        return create(dtype, resolved);
+    }
+
+    private static NDArray create(DType dtype, int[] resolved) {
+        int length = count(resolved);
         String dict = "{'descr': '" + dtype.descr + "', 'fortran_order': False, 'shape': " + shapeTuple(resolved) + ", }";
         int padding = 63 - (10 + dict.length()) % 64;
         byte[] header = (dict + " ".repeat(padding) + "\n").getBytes(StandardCharsets.ISO_8859_1);

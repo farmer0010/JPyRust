@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **기능:** `bridge.batcher(task)`로 만드는 `Batcher`가 `submit(NDArray)` 호출들을 첫 축으로 쌓아(최대 `maxBatch`개 또는 `maxWait`까지) 배열 하나로 작업을 한 번 실행하고, 결과를 나눠 각 호출의 `CompletableFuture`에 돌려줍니다. Apple M5 GPU에서 MLP가 요청마다 호출할 때보다 초당 15~18배 많은 요청을 처리했습니다.
+
 * **v2.2.0**
     * **기능:** `devices("cuda:0", "cuda:1")`로 GPU마다 워커 하나를 띄웁니다. 워커마다 `CUDA_VISIBLE_DEVICES`가 달라서 작업 코드는 항상 `cuda:0`만 씁니다. `"cpu"`는 그 워커에서 GPU를 모두 숨기고, `"mps"`는 Apple Silicon GPU를 씁니다.
     * **기능:** `torch("auto" | "cpu" | "cu121" | ...)`로 pip이 설치할 torch 빌드를 고릅니다. `auto`는 NVIDIA 드라이버의 CUDA 버전을 읽어 고정된 torch 버전용으로 배포된 가장 새 빌드를 고르고, GPU가 없으면 `cpu`를 골라 수 GB의 CUDA 라이브러리를 피합니다.

@@ -109,6 +109,34 @@ def segment(image, args):          # numpy.ndarray, shape (480, 640, 3), read-on
 * `shape()`, `dtype()`, `size()` and the read-only `data()` buffer describe the array; `toNpy()` / `NDArray.fromNpy(byte[])` convert to and from `.npy` bytes, which `numpy.load` reads.
 * Any `bytes` input that starts with the `.npy` magic `\x93NUMPY` reaches the task as an array.
 
+## Batching
+
+A GPU handles 32 inputs in about the time it takes for one, but each `call` sends one input. `Batcher` collects single-item calls, sends them to the task as one array stacked along a new first axis, and splits the returned array along its first axis back to each caller.
+
+```java
+try (Batcher scorer = bridge.batcher("SCORE").maxBatch(32).maxWait(Duration.ofMillis(5)).build()) {
+    CompletableFuture<NDArray> score = scorer.submit(NDArray.of(features, 1024));   // one input of shape (1024,)
+}
+```
+
+```python
+@task("SCORE")
+def score(batch, args):                  # batch has shape (n, 1024), n <= 32
+    return model(batch)                  # shape (n, ...): row i goes back to the i-th caller
+```
+
+| Builder method | Default | Effect |
+| :--- | :--- | :--- |
+| `maxBatch(int)` | 32 | A batch is sent as soon as it holds this many items. |
+| `maxWait(Duration)` | 5 ms | A batch that is not full is sent this long after its first item arrived. |
+| `args(String)` | `""` | The `args` every batch is called with. |
+
+* Items with a different dtype or shape than the waiting batch close that batch and start a new one, so inputs of mixed sizes are safe but batch less.
+* Batches run through `callAsync`, so up to `workers` batches run at once.
+* If the task fails, every caller in that batch gets the same exception. If the result is not an array whose first axis has one row per item, every caller gets `JPyRustException`.
+* `close()` sends what is waiting and refuses new items; it does not close the bridge.
+* On an Apple M5 GPU (MPS), a 1024→4096→4096→1000 MLP served 512 concurrent requests at about 850 per second one by one and 13,000–16,000 per second through `maxBatch(32)`, with 2 workers.
+
 ## Exceptions
 
 All are unchecked.

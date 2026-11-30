@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 public class NDArrayTest {
@@ -94,5 +95,23 @@ public class NDArrayTest {
         npy.put(header.getBytes(StandardCharsets.ISO_8859_1));
         JPyRustException error = assertThrows(JPyRustException.class, () -> NDArray.fromNpy(npy.array()));
         assertTrue(error.getMessage().contains("<U3"), error.getMessage());
+    }
+
+    @Test
+    public void stackAndUnstackAlongTheFirstAxis() {
+        NDArray first = NDArray.of(new float[] {1, 2, 3}, 3);
+        NDArray second = NDArray.of(new float[] {4, 5, 6}, 3);
+        NDArray stacked = NDArray.stack(List.of(first, second));
+        assertArrayEquals(new int[] {2, 3}, stacked.shape());
+        assertArrayEquals(new float[] {1, 2, 3, 4, 5, 6}, stacked.toFloatArray());
+        assertEquals(stacked, NDArray.fromNpy(stacked.toNpy()));
+        assertEquals(List.of(first, second), stacked.unstack());
+
+        List<NDArray> scalars = NDArray.of(new long[] {7, 8}).unstack();
+        assertArrayEquals(new int[0], scalars.get(1).shape());
+        assertArrayEquals(new long[] {8}, NDArray.fromNpy(scalars.get(1).toNpy()).toLongArray());
+
+        assertThrows(IllegalArgumentException.class, () -> NDArray.stack(List.of(first, NDArray.of(new float[] {1}, 1))));
+        assertThrows(JPyRustException.class, () -> scalars.get(0).unstack());
     }
 }

@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Feature:** `bridge.batcher(task)` builds a `Batcher` that collects `submit(NDArray)` calls into one array (stacked along a new first axis, up to `maxBatch` items or `maxWait`), runs the task once, and splits the result back to each caller's `CompletableFuture`. On an Apple M5 GPU an MLP served 15–18 times more requests per second than one call per request.
+
 * **v2.2.0**
     * **Feature:** `devices("cuda:0", "cuda:1")` runs one worker per GPU: each worker gets its own `CUDA_VISIBLE_DEVICES`, so task code always uses `cuda:0`. `"cpu"` hides every GPU from a worker, and `"mps"` uses the Apple Silicon GPU.
     * **Feature:** `torch("auto" | "cpu" | "cu121" | ...)` chooses which torch build pip installs. `auto` reads the NVIDIA driver's CUDA version and picks the newest build published for the pinned torch version, or `cpu` on machines without a GPU (avoiding gigabytes of CUDA libraries).
