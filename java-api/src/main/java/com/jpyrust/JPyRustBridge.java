@@ -803,11 +803,30 @@ public class JPyRustBridge implements AutoCloseable {
         return callAsync(taskName, input.npyBytes(), args).thenApply(result -> toArray(taskName, result));
     }
 
+    public <T> T proxy(Class<T> type) {
+        return TaskProxy.create(type, new TaskProxy.Calls() {
+            @Override
+            public byte[] call(String task, byte[] input, String args) {
+                return JPyRustBridge.this.call(task, input, args);
+            }
+
+            @Override
+            public CompletableFuture<byte[]> callAsync(String task, byte[] input, String args) {
+                return JPyRustBridge.this.callAsync(task, input, args);
+            }
+
+            @Override
+            public Stream<byte[]> callStream(String task, byte[] input, String args) {
+                return JPyRustBridge.this.callStream(task, input, args);
+            }
+        });
+    }
+
     public Batcher.Builder batcher(String taskName) {
         return new Batcher.Builder(this, taskName);
     }
 
-    private static NDArray toArray(String taskName, byte[] result) {
+    static NDArray toArray(String taskName, byte[] result) {
         if (!NDArray.isNpy(result)) {
             throw new JPyRustException("Task " + taskName + " returned " + result.length
                     + " bytes, not an array; return a numpy.ndarray");

@@ -53,10 +53,15 @@ class JPyRustAutoConfigurationTest {
                     try (var chunks = template.callStream("ECHO", "streamed")) {
                         assertThat(chunks.toList()).containsExactly("streamed");
                     }
+                    assertThat(template.proxy(Echo.class).echo("typed")).isEqualTo("typed");
                     assertThat(context.getBean(MeterRegistry.class).get("jpyrust.calls")
-                            .tag("task", "ECHO").tag("outcome", "success").timer().count()).isEqualTo(2);
+                            .tag("task", "ECHO").tag("outcome", "success").timer().count()).isEqualTo(3);
                     assertThat(context.getBean("jpyRustHealthIndicator", HealthIndicator.class).health().getStatus())
                             .isEqualTo(Status.UP);
                 });
+    }
+
+    interface Echo {
+        String echo(String text);
     }
 }

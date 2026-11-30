@@ -79,6 +79,29 @@ try (Stream<String> tokens = bridge.callStream("TOKENS", "Once upon a time")) {
 * Yielded values follow the `call` rules: `bytes`, `str`, `numpy.ndarray` (map with `NDArray::fromNpy`) or JSON. A task that returns instead of yielding gives a stream of one element. Calling a generator task with `call` throws `TaskFailedException`.
 * `JPyRustTemplate.callStream` records one `jpyrust.calls` timer per stream, when it is closed. In Spring MVC, return a `StreamingResponseBody` that writes each element as a Server-Sent Event (see `examples/spring-boot`).
 
+## Typed calls
+
+`proxy(Class<T>)` returns an implementation of a Java interface whose methods call tasks, so call sites use Java types instead of task names and byte arrays.
+
+```java
+interface TextModel {
+    double score(String text);                       // task SCORE
+    String label(String text, String args);          // task LABEL with args
+    @Task("EMBED") CompletableFuture<NDArray> embedAsync(NDArray batch);
+    Stream<String> sentences(String text);           // generator task, read with callStream
+}
+
+TextModel model = bridge.proxy(TextModel.class);
+double score = model.score("a good day");
+```
+
+* The task is the method name upper-cased, the same default as `@task` in Python, or the name in `@Task("NAME")`.
+* Parameters are `()`, `(input)` or `(input, String args)`, where the input is a `byte[]`, a `String` (UTF-8) or an `NDArray`.
+* Return types are `void`, `byte[]`, `String`, `NDArray`, or `int`, `long`, `double`, `boolean` (and their boxed types), parsed from the text the task returns: a Python number or `bool` is sent as JSON, so `return 0.93` and `return True` work. `CompletableFuture<...>` of those runs through `callAsync`, `Stream<String>` or `Stream<byte[]>` through `callStream`.
+* Unsupported signatures throw `IllegalArgumentException` from `proxy(...)`, naming the method, not on the first call. A result that does not parse throws `JPyRustException` naming the task. Task failures arrive as the usual exceptions, unwrapped.
+* Default methods run as written, so they can combine tasks. `JPyRustTemplate.proxy(...)` in the Spring starter does the same through the template, so each call is recorded in `jpyrust.calls`.
+* JSON objects are not mapped to Java classes; return a `String` and parse it with the JSON library the application already uses.
+
 ## Arrays
 
 `NDArray` carries a typed, shaped array to and from a task without JSON or custom encoding. On the wire it is a standard NumPy `.npy` buffer, so the task receives a `numpy.ndarray` and can return one.
