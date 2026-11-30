@@ -1,6 +1,7 @@
 # 변경 이력
 
 * **Unreleased**
+    * **수정:** `close()` 없이 버려진 스트림·브리지·Batcher를 가비지 컬렉션 때 정리하고(`java.lang.ref.Cleaner`) 경고를 남깁니다. 닫지 않은 스트림은 취소되어 워커를 돌려주고, 닫지 않은 브리지는 Python 워커와 비동기 스레드를 멈추며, 닫지 않은 Batcher는 타이머 스레드를 멈춥니다. 전에는 JVM이 끝날 때까지 워커나 프로세스가 잡혀 있었습니다. 네이티브 세션이 브리지를 강한 JNI 참조로 붙잡아 모든 브리지가 수거되지 않던 문제도 함께 고쳤습니다.
     * **기능:** `bridge.batcher(task)`로 만드는 `Batcher`가 `submit(NDArray)` 호출들을 첫 축으로 쌓아(최대 `maxBatch`개 또는 `maxWait`까지) 배열 하나로 작업을 한 번 실행하고, 결과를 나눠 각 호출의 `CompletableFuture`에 돌려줍니다. Apple M5 GPU에서 MLP가 요청마다 호출할 때보다 초당 15~18배 많은 요청을 처리했습니다.
 
 * **v2.2.0**

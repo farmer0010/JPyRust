@@ -5,6 +5,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
+import java.lang.ref.Cleaner;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -71,6 +72,7 @@ public class JPyRustBridge implements AutoCloseable {
             Map.entry("3.14.10-x86_64-pc-windows-msvc", "b9bee0a6f590914a495a8305701951e543b4475bb620d11661b49052b990456b"));
     private static final List<String> AVAILABLE_EXTRAS = List.of("vision", "audio", "ml");
     private static final System.Logger LOGGER = System.getLogger("com.jpyrust");
+    static final Cleaner CLEANER = Cleaner.create();
 
     static {
         try {
@@ -102,6 +104,8 @@ public class JPyRustBridge implements AutoCloseable {
     private final List<JPyRustBridge> extraWorkers = new ArrayList<>();
     private BlockingQueue<JPyRustBridge> idleWorkers;
     private ExecutorService asyncExecutor;
+    private Resources resources;
+    private Cleaner.Cleanable cleanable;
     private final ReentrantReadWriteLock lifecycleLock = new ReentrantReadWriteLock();
 
     public JPyRustBridge(String instanceId) {
@@ -292,6 +296,13 @@ public class JPyRustBridge implements AutoCloseable {
                     idleWorkers.add(worker);
                 }
                 initialized = true;
+                long[] pointers = new long[workerCount];
+                pointers[0] = nativePtr;
+                for (int i = 1; i < workerCount; i++) {
+                    pointers[i] = extraWorkers.get(i - 1).nativePtr;
+                }
+                resources = new Resources(instanceId, pointers);
+                cleanable = CLEANER.register(this, resources);
             } catch (RuntimeException e) {
                 closeWorkers();
                 throw e;
@@ -571,6 +582,8 @@ public class JPyRustBridge implements AutoCloseable {
 
     private native void closeNative();
 
+    private static native void closeNativePtr(long statePtr);
+
     private native byte[] executeTask(String workDir, String taskType, String requestId, String metadata,
             ByteBuffer data, int length);
 
@@ -607,11 +620,13 @@ public class JPyRustBridge implements AutoCloseable {
                 throw new IllegalStateException("JPyRustBridge is not initialized or already closed");
             }
             if (asyncExecutor == null) {
+                String threadName = "jpyrust-" + instanceId + "-async";
                 asyncExecutor = Executors.newFixedThreadPool(workerCount, runnable -> {
-                    Thread thread = new Thread(runnable, "jpyrust-" + instanceId + "-async");
+                    Thread thread = new Thread(runnable, threadName);
                     thread.setDaemon(true);
                     return thread;
                 });
+                resources.executor = asyncExecutor;
             }
             executor = asyncExecutor;
         }
@@ -667,7 +682,7 @@ public class JPyRustBridge implements AutoCloseable {
         } finally {
             lifecycleLock.readLock().unlock();
         }
-        ChunkIterator chunks = new ChunkIterator(worker);
+        ChunkIterator chunks = new ChunkIterator(worker, taskName);
         return StreamSupport.stream(Spliterators.spliteratorUnknownSize(chunks, Spliterator.ORDERED | Spliterator.NONNULL),
                 false).onClose(chunks::cancel);
     }
@@ -679,20 +694,22 @@ public class JPyRustBridge implements AutoCloseable {
 
     private final class ChunkIterator implements Iterator<byte[]> {
 
-        private final JPyRustBridge worker;
+        private final StreamState state;
+        private final Cleaner.Cleanable cleanable;
         private byte[] pending;
-        private boolean finished;
 
-        ChunkIterator(JPyRustBridge worker) {
-            this.worker = worker;
+        ChunkIterator(JPyRustBridge worker, String taskName) {
+            this.state = new StreamState(worker, taskName);
+            this.cleanable = CLEANER.register(this, state);
         }
 
         @Override
         public synchronized boolean hasNext() {
-            if (pending == null && !finished) {
-                pending = withWorker(worker::streamNext);
+            if (pending == null && !state.finished) {
+                pending = state.withWorker(state.worker::streamNext);
                 if (pending == null) {
-                    finish();
+                    state.finish();
+                    cleanable.clean();
                 }
             }
             return pending != null;
@@ -709,10 +726,36 @@ public class JPyRustBridge implements AutoCloseable {
         }
 
         synchronized void cancel() {
+            pending = null;
+            state.cancel();
+            cleanable.clean();
+        }
+    }
+
+    private final class StreamState implements Runnable {
+
+        private final JPyRustBridge worker;
+        private final String taskName;
+        private volatile boolean finished;
+
+        StreamState(JPyRustBridge worker, String taskName) {
+            this.worker = worker;
+            this.taskName = taskName;
+        }
+
+        @Override
+        public synchronized void run() {
+            if (!finished) {
+                log("WARN", "A stream of task " + taskName + " was not closed; cancelling it to free its worker. "
+                        + "Close streams with try-with-resources.");
+                cancel();
+            }
+        }
+
+        synchronized void cancel() {
             if (finished) {
                 return;
             }
-            pending = null;
             try {
                 withWorker(() -> {
                     worker.streamCancel();
@@ -724,7 +767,7 @@ public class JPyRustBridge implements AutoCloseable {
             finish();
         }
 
-        private <T> T withWorker(java.util.function.Supplier<T> action) {
+        <T> T withWorker(java.util.function.Supplier<T> action) {
             lifecycleLock.readLock().lock();
             try {
                 return action.get();
@@ -736,7 +779,7 @@ public class JPyRustBridge implements AutoCloseable {
             }
         }
 
-        private void finish() {
+        synchronized void finish() {
             if (!finished) {
                 finished = true;
                 idleWorkers.add(worker);
@@ -894,6 +937,8 @@ public class JPyRustBridge implements AutoCloseable {
             if (initialized) {
                 closeWorkers();
                 initialized = false;
+                resources.closed = true;
+                cleanable.clean();
             }
         } finally {
             lifecycleLock.writeLock().unlock();
@@ -910,5 +955,32 @@ public class JPyRustBridge implements AutoCloseable {
         }
         extraWorkers.clear();
         closeNative();
+    }
+
+    private static final class Resources implements Runnable {
+        private final String instanceId;
+        private final long[] pointers;
+        private volatile ExecutorService executor;
+        private volatile boolean closed;
+
+        Resources(String instanceId, long[] pointers) {
+            this.instanceId = instanceId;
+            this.pointers = pointers;
+        }
+
+        @Override
+        public void run() {
+            if (closed) {
+                return;
+            }
+            LOGGER.log(System.Logger.Level.WARNING, "[" + instanceId + "] JPyRustBridge was not closed; stopping its "
+                    + pointers.length + " Python worker(s). Call close() or use try-with-resources.");
+            if (executor != null) {
+                executor.shutdownNow();
+            }
+            for (long pointer : pointers) {
+                closeNativePtr(pointer);
+            }
+        }
     }
 }
