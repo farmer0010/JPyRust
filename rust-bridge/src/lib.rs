@@ -123,7 +123,7 @@ struct BridgeState {
     session_key: String,
     instance_id: String,
     java_vm: JavaVM,
-    bridge_obj: jni::objects::GlobalRef,
+    bridge_obj: jni::objects::WeakRef,
     model_path: String,
     confidence: f32,
     whisper_model_path: String,
@@ -143,10 +143,14 @@ impl BridgeState {
         };
 
         let status: jni::errors::Result<()> = (|| {
+            let Some(bridge) = self.bridge_obj.upgrade_local(&env)? else {
+                eprintln!("[Rust-Fallback] [{}] {}", level, msg);
+                return Ok(());
+            };
             let l_str = env.new_string(level)?;
             let m_str = env.new_string(msg)?;
             env.call_method(
-                &self.bridge_obj,
+                &bridge,
                 "log",
                 "(Ljava/lang/String;Ljava/lang/String;)V",
                 &[jni::objects::JValue::Object(&l_str.into()), jni::objects::JValue::Object(&m_str.into())],
@@ -710,7 +714,10 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
         let instance_id_str = get_rust_string(env, &instance_id)?;
 
         let vm = env.get_java_vm().map_err(jerr)?;
-        let global_obj = env.new_global_ref(&obj).map_err(jerr)?;
+        let weak_obj = env
+            .new_weak_ref(&obj)
+            .map_err(jerr)?
+            .ok_or_else(|| Failure::from("JPyRustBridge object is null"))?;
 
         let state = Box::new(BridgeState {
             session: Mutex::new(Session::default()),
@@ -718,7 +725,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
             session_key: memory_key_str,
             instance_id: instance_id_str,
             java_vm: vm,
-            bridge_obj: global_obj,
+            bridge_obj: weak_obj,
             model_path: model_path_str,
             confidence,
             whisper_model_path: whisper_model_str,
@@ -841,6 +848,17 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_closeNative<'local>(
         drop(unsafe { Box::from_raw(state_ptr_value as *mut BridgeState) });
         Ok(())
     })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_jpyrust_JPyRustBridge_closeNativePtr<'local>(
+    _env: JNIEnv<'local>,
+    _class: jni::objects::JClass<'local>,
+    state_ptr: jlong,
+) {
+    if state_ptr != 0 {
+        drop(unsafe { Box::from_raw(state_ptr as *mut BridgeState) });
+    }
 }
 
 #[cfg(target_os = "windows")]

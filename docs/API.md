@@ -18,7 +18,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 2. Configure with the methods below. They return the bridge, throw `IllegalStateException` after `initialize()`, and can be called in any order.
 3. `initialize()` provisions Python (first run only), starts the workers and blocks until they report ready.
 4. Call tasks from any thread.
-5. `close()` stops the workers. It is idempotent, and `JPyRustBridge` is `AutoCloseable`.
+5. `close()` stops the workers. It is idempotent, and `JPyRustBridge` is `AutoCloseable`. A bridge that becomes unreachable without `close()` stops its workers when it is garbage-collected and logs a warning; that is a safety net, not a substitute, because collection may come late or never.
 
 ## Configuration
 
@@ -73,7 +73,7 @@ try (Stream<String> tokens = bridge.callStream("TOKENS", "Once upon a time")) {
 | `Stream<String> callStream(String task, String input)` | UTF-8 text |
 
 * The worker produces the next value only after Java asks for it, so a slow consumer never builds up a backlog in memory. Each value may be any size; large ones go through a file.
-* A stream holds one worker until it ends or is closed. **Always close it** (try-with-resources): closing early tells Python to stop, which runs the generator's `finally` blocks. A stream read to the end returns its worker by itself.
+* A stream holds one worker until it ends or is closed. **Always close it** (try-with-resources): closing early tells Python to stop, which runs the generator's `finally` blocks. A stream read to the end returns its worker by itself. A stream dropped without closing is cancelled when it is garbage-collected, with a warning, so the worker eventually comes back, but only as soon as the garbage collector runs.
 * `task-timeout` applies to each value, not to the whole stream. An exception raised in the generator surfaces from `hasNext()`/`next()` as `TaskFailedException`; a timeout or crash as `WorkerTimeoutException` / `WorkerCrashedException`.
 * Yielded values follow the `call` rules: `bytes`, `str`, `numpy.ndarray` (map with `NDArray::fromNpy`) or JSON. A task that returns instead of yielding gives a stream of one element. Calling a generator task with `call` throws `TaskFailedException`.
 * `JPyRustTemplate.callStream` records one `jpyrust.calls` timer per stream, when it is closed. In Spring MVC, return a `StreamingResponseBody` that writes each element as a Server-Sent Event (see `examples/spring-boot`).
@@ -134,7 +134,7 @@ def score(batch, args):                  # batch has shape (n, 1024), n <= 32
 * Items with a different dtype or shape than the waiting batch close that batch and start a new one, so inputs of mixed sizes are safe but batch less.
 * Batches run through `callAsync`, so up to `workers` batches run at once.
 * If the task fails, every caller in that batch gets the same exception. If the result is not an array whose first axis has one row per item, every caller gets `JPyRustException`.
-* `close()` sends what is waiting and refuses new items; it does not close the bridge.
+* `close()` sends what is waiting and refuses new items; it does not close the bridge. A batcher dropped without `close()` stops its timer thread when it is garbage-collected.
 * On an Apple M5 GPU (MPS), a 1024→4096→4096→1000 MLP served 512 concurrent requests at about 850 per second one by one and 13,000–16,000 per second through `maxBatch(32)`, with 2 workers.
 
 ## Exceptions

@@ -1,5 +1,6 @@
 package com.jpyrust;
 
+import java.lang.ref.Cleaner;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,6 +19,7 @@ public final class Batcher implements AutoCloseable {
     private final int maxBatch;
     private final long maxWaitNanos;
     private final ScheduledExecutorService timer;
+    private final Cleaner.Cleanable cleanable;
 
     private List<NDArray> items = new ArrayList<>();
     private List<CompletableFuture<NDArray>> waiting = new ArrayList<>();
@@ -30,11 +32,13 @@ public final class Batcher implements AutoCloseable {
         this.args = builder.args;
         this.maxBatch = builder.maxBatch;
         this.maxWaitNanos = builder.maxWait.toNanos();
+        String threadName = "jpyrust-batcher-" + taskName;
         this.timer = Executors.newSingleThreadScheduledExecutor(runnable -> {
-            Thread thread = new Thread(runnable, "jpyrust-batcher-" + taskName);
+            Thread thread = new Thread(runnable, threadName);
             thread.setDaemon(true);
             return thread;
         });
+        this.cleanable = JPyRustBridge.CLEANER.register(this, timer::shutdown);
     }
 
     public synchronized CompletableFuture<NDArray> submit(NDArray item) {
@@ -61,7 +65,7 @@ public final class Batcher implements AutoCloseable {
         if (!closed) {
             closed = true;
             flush();
-            timer.shutdown();
+            cleanable.clean();
         }
     }
 
