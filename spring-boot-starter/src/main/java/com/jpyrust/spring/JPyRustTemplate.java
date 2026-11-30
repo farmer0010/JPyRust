@@ -2,6 +2,7 @@ package com.jpyrust.spring;
 
 import com.jpyrust.JPyRustBridge;
 import com.jpyrust.NDArray;
+import com.jpyrust.TaskProxy;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
 import java.util.Spliterator;
@@ -90,6 +91,25 @@ public class JPyRustTemplate {
     public Stream<String> callStream(String task, String input) {
         return callStream(task, input.getBytes(StandardCharsets.UTF_8), "")
                 .map(chunk -> new String(chunk, StandardCharsets.UTF_8));
+    }
+
+    public <T> T proxy(Class<T> type) {
+        return TaskProxy.create(type, new TaskProxy.Calls() {
+            @Override
+            public byte[] call(String task, byte[] input, String args) {
+                return JPyRustTemplate.this.call(task, input, args);
+            }
+
+            @Override
+            public CompletableFuture<byte[]> callAsync(String task, byte[] input, String args) {
+                return JPyRustTemplate.this.callAsync(task, input, args);
+            }
+
+            @Override
+            public Stream<byte[]> callStream(String task, byte[] input, String args) {
+                return JPyRustTemplate.this.callStream(task, input, args);
+            }
+        });
     }
 
     public JPyRustBridge bridge() {
