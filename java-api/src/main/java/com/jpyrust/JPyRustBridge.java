@@ -633,7 +633,7 @@ public class JPyRustBridge implements AutoCloseable {
         return invokeTask(taskName, requestId, args, buffer, input.length);
     }
 
-    private static void requireSingleLine(String args) {
+    static void requireSingleLine(String args) {
         if (args.contains("\n") || args.contains("\r")) {
             throw new IllegalArgumentException("args must not contain line breaks");
         }
@@ -750,6 +750,10 @@ public class JPyRustBridge implements AutoCloseable {
 
     public CompletableFuture<NDArray> callAsync(String taskName, NDArray input, String args) {
         return callAsync(taskName, input.npyBytes(), args).thenApply(result -> toArray(taskName, result));
+    }
+
+    public Batcher.Builder batcher(String taskName) {
+        return new Batcher.Builder(this, taskName);
     }
 
     private static NDArray toArray(String taskName, byte[] result) {
