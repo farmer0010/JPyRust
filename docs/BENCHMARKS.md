@@ -50,6 +50,14 @@ make native                     # build the native library for this machine
 
 The first run downloads Python into `~/.jpyrust/cache` and builds a venv in the system temp directory under `jpyrust-bench/`. The HTTP server is started from that venv's interpreter, so both sides use the same Python.
 
+## Regression check
+
+Every pull request that changes `rust-bridge/`, `java-api/src/main/`, `python-core/` or `benchmarks/` runs `.github/workflows/bench.yml`. It builds the base branch and the pull request on one runner, runs the JPyRust benchmarks only (`'Benchmark\.jpyrust'`, short JMH settings) twice per side in alternating order, and keeps each side's best run. `benchmarks/compare.py` then compares latency by p50 and throughput by score, writes the table to the job summary, and fails the check when any case is more than 30% worse. Shared CI runners are noisy, so differences below that are not flagged; the raw JMH files are attached as the `benchmark-results` artifact.
+
+```bash
+python benchmarks/compare.py BASE_DIR HEAD_DIR --threshold 0.30   # each directory holds JMH JSON files
+```
+
 ## Footprint
 
 | Item | Size |

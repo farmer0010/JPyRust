@@ -1,0 +1,79 @@
+name: Benchmark regression
+
+on:
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "rust-bridge/**"
+      - "java-api/src/main/**"
+      - "python-core/**"
+      - "benchmarks/**"
+      - ".github/workflows/bench.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  compare:
+    name: Benchmarks vs base
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        path: head
+
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ github.event.pull_request.base.sha }}
+        path: base
+
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Set up Java
+      uses: actions/setup-java@v6
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+
+    - name: Build base and head
+      shell: bash
+      run: |
+        for side in base head; do
+          (cd "$side" && make native && ./gradlew :benchmarks:jmhJar --console=plain)
+        done
+
+    # Same runner for both sides, alternating order so drift in the runner's speed hits both equally.
+    - name: Run benchmarks
+      shell: bash
+      run: |
+        run() {
+          mkdir -p "results/$1" "$RUNNER_TEMP/$1"
+          java -Djava.io.tmpdir="$RUNNER_TEMP/$1" -jar "$1"/benchmarks/build/libs/*-jmh.jar 'Benchmark\.jpyrust' \
+            -f 1 -wi 2 -w 1s -i 5 -r 1s -rf json -rff "results/$1/round$2.json"
+        }
+        run base 1
+        run head 1
+        run head 2
+        run base 2
+
+    - name: Compare
+      shell: bash
+      run: |
+        set -o pipefail
+        python3 head/benchmarks/compare.py results/base results/head | tee -a "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload results
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: benchmark-results
+        path: results/
