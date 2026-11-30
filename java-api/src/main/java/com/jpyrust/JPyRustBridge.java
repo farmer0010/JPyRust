@@ -190,8 +190,8 @@ public class JPyRustBridge implements AutoCloseable {
         List<String> checked = new ArrayList<>();
         for (String device : devices) {
             String normalized = device.trim().toLowerCase(Locale.ROOT);
-            if (!normalized.matches("cpu|cuda:\\d+")) {
-                throw new IllegalArgumentException("Unknown device: " + device + " (use cuda:0, cuda:1, ... or cpu)");
+            if (!normalized.matches("cpu|mps|cuda:\\d+")) {
+                throw new IllegalArgumentException("Unknown device: " + device + " (use cuda:0, cuda:1, ..., mps or cpu)");
             }
             checked.add(normalized);
         }

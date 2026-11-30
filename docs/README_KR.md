@@ -292,7 +292,9 @@ java -jar jpyrust-2.2.0.jar doctor                       # 이 머신의 환경�
 java -Djpyrust.torch=cpu -jar app.jar                    # 코드 수정 없이 실행할 때 덮어쓰기
 ```
 
-CUDA 메모리 부족은 `GpuOutOfMemoryException`으로 오고, 메모리를 비우도록 그 워커를 재시작합니다. `STATUS`와 Actuator 헬스 체크에 GPU 이름과 메모리가 나옵니다. 자세한 내용은 [환경별 버전 선택](API.md#choosing-versions-per-environment)과 [명령줄](API.md#command-line)을 보세요. CI에는 GPU 러너가 없어 GPU 경로는 자동 테스트되지 않습니다.
+Apple Silicon에서는 `devices("mps")`(또는 기본 디바이스 감지)로 내장 GPU에서 작업을 돌립니다. macOS용 torch 휠에는 MPS가 이미 들어 있어 `torch(...)`는 `default` 그대로 둡니다.
+
+CUDA·MPS 메모리 부족은 `GpuOutOfMemoryException`으로 오고, 메모리를 비우도록 그 워커를 재시작합니다. `STATUS`와 Actuator 헬스 체크에 GPU 이름과 메모리가 나옵니다. 자세한 내용은 [환경별 버전 선택](API.md#choosing-versions-per-environment)과 [명령줄](API.md#command-line)을 보세요. CI에는 GPU 러너가 없어 GPU 경로는 자동 테스트되지 않습니다.
 
 ---
 

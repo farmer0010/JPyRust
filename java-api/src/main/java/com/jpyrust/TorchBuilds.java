@@ -112,6 +112,20 @@ final class TorchBuilds {
         }
     }
 
+    static Optional<String> detectAppleChip() {
+        try {
+            Process process = new ProcessBuilder("sysctl", "-n", "machdep.cpu.brand_string").start();
+            String output = new String(process.getInputStream().readAllBytes()).trim();
+            if (!process.waitFor(20, TimeUnit.SECONDS) || process.exitValue() != 0) {
+                process.destroyForcibly();
+                return Optional.empty();
+            }
+            return output.startsWith("Apple") ? Optional.of(output) : Optional.empty();
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
     static int gpuCount(String nvidiaSmiList) {
         return (int) nvidiaSmiList.lines().filter(line -> line.startsWith("GPU ")).count();
     }

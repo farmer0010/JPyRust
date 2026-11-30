@@ -1,11 +1,11 @@
 # Changelog
 
 * **v2.2.0**
-    * **Feature:** `devices("cuda:0", "cuda:1")` runs one worker per GPU: each worker gets its own `CUDA_VISIBLE_DEVICES`, so task code always uses `cuda:0`. `"cpu"` hides every GPU from a worker.
+    * **Feature:** `devices("cuda:0", "cuda:1")` runs one worker per GPU: each worker gets its own `CUDA_VISIBLE_DEVICES`, so task code always uses `cuda:0`. `"cpu"` hides every GPU from a worker, and `"mps"` uses the Apple Silicon GPU.
     * **Feature:** `torch("auto" | "cpu" | "cu121" | ...)` chooses which torch build pip installs. `auto` reads the NVIDIA driver's CUDA version and picks the newest build published for the pinned torch version, or `cpu` on machines without a GPU (avoiding gigabytes of CUDA libraries).
     * **Feature:** Settings can be chosen when the application starts, without code changes: `-Djpyrust.python-version`, `-Djpyrust.torch`, `-Djpyrust.devices`, `-Djpyrust.workers`, or the matching `JPYRUST_*` environment variables. The Spring starter adds `jpyrust.torch` and `jpyrust.devices`.
     * **Feature:** The JAR is runnable: `java -jar jpyrust-<version>.jar doctor` reports the machine's GPU and recommended settings, `setup` provisions an instance ahead of time (for example in a Docker build).
-    * **Feature:** CUDA out-of-memory errors throw `GpuOutOfMemoryException` (a `TaskFailedException`) and restart the worker to release GPU memory. `STATUS` and the health check include the GPU name and memory use.
+    * **Feature:** CUDA and MPS out-of-memory errors throw `GpuOutOfMemoryException` (a `TaskFailedException`) and restart the worker to release GPU memory. `STATUS` and the health check include the GPU name and memory use (on Apple Silicon, the chip name and the memory MPS holds); `doctor` names the Apple chip.
 
 * **v2.1.0**
     * **Behavior Change:** Windows downloads CPython 3.11.18 from python-build-standalone and builds a venv like macOS and Linux, instead of python.org's embeddable 3.11.9 plus a pip wheel. Existing Windows instance directories are reinstalled once on the next `initialize()`.

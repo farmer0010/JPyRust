@@ -30,7 +30,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `pythonVersion(String version)` | `"3.11"` | CPython to download: `"3.11"`, `"3.12"`, `"3.13"` or `"3.14"`. A change rebuilds the venv on the next `initialize()`. The built-in extras need 3.11 or 3.12. |
 | `python(Path interpreter)` | downloaded CPython | Builds the venv from an existing interpreter (`--system-site-packages`) instead of downloading one. Overrides `pythonVersion`. |
 | `workers(int count)` | 1 | Number of Python processes. Calls from different threads run in parallel, one per process. |
-| `devices(String... devices)` | none | One worker per entry, each pinned to a device: `"cuda:N"` sets `CUDA_VISIBLE_DEVICES=N` for that worker (the task always sees `cuda:0`), `"cpu"` hides every GPU. Replaces `workers(n)`; the later of the two calls wins. |
+| `devices(String... devices)` | none | One worker per entry, each pinned to a device: `"cuda:N"` sets `CUDA_VISIBLE_DEVICES=N` for that worker (the task always sees `cuda:0`), `"mps"` runs on the Apple Silicon GPU (repeat it for several workers sharing that GPU), `"cpu"` hides every GPU. Replaces `workers(n)`; the later of the two calls wins. |
 | `torch(String build)` | `"default"` | Which torch build pip installs when the requirements include `torch`: `"default"` (PyPI), `"cpu"`, a CUDA build such as `"cu121"`, a ROCm build such as `"rocm6.2"`, or `"auto"` (the newest CUDA build the NVIDIA driver supports and that is published for the pinned torch version; `cpu` without an NVIDIA GPU; `default` on macOS). A change rebuilds the venv. |
 | `timeouts(Duration startup, Duration task)` | 600 s, 300 s | Startup covers interpreter start and module import (model loading). A task that exceeds its timeout kills the worker. |
 | `model(String path, float confidence)` | `yolov8n.pt`, 0.5 | YOLO model and threshold for the `vision` extra. |
@@ -119,7 +119,7 @@ All are unchecked.
 | `TaskFailedException` | The Python task raised; the message carries `ExceptionType: message` | Keeps running |
 | `WorkerTimeoutException` | The task exceeded the task timeout, or startup exceeded the startup timeout | Killed; respawned on the next call |
 | `WorkerCrashedException` | The process exited or died (segfault, `os._exit`, OOM kill) | Respawned on the next call |
-| `GpuOutOfMemoryException` | The task raised CUDA `OutOfMemoryError`; a subclass of `TaskFailedException` | Restarted, so the next call starts with free GPU memory |
+| `GpuOutOfMemoryException` | The task raised CUDA `OutOfMemoryError` or MPS `out of memory`; a subclass of `TaskFailedException` | Restarted, so the next call starts with free GPU memory |
 | `JPyRustException` | Base class; also thrown for provisioning failures (`Failed to initialize JPyRustBridge`) and invalid buffers | — |
 
 ## Python side
@@ -167,7 +167,7 @@ java -jar jpyrust-2.2.0.jar setup --instance detector --torch auto --extras visi
 
 | Command | Does |
 | --- | --- |
-| `doctor` | Prints the OS, Java, NVIDIA GPUs and driver CUDA version, the cached Python builds, and the recommended `torch` build and `devices` with the matching `-D` flags |
+| `doctor` | Prints the OS, Java, NVIDIA GPUs and driver CUDA version (or the Apple chip on macOS), the cached Python builds, and the recommended `torch` build and `devices` with the matching `-D` flags |
 | `setup [options]` | Runs the same provisioning as `initialize()` into `~/.jpyrust/<instance>` (or `--work-dir`), starts a worker once and prints its status. Options: `--instance`, `--work-dir`, `--python-version`, `--python`, `--torch`, `--extras a,b`, `--requirements`, `--module-dir` (repeatable) |
 | `version` | Prints the version |
 

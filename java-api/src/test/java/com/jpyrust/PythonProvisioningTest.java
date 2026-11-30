@@ -1,6 +1,7 @@
 package com.jpyrust;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,6 +11,8 @@ import java.nio.file.Path;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -59,6 +62,49 @@ public class PythonProvisioningTest {
             boolean mac = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
             assertEquals(mac ? "2.2.0" : "2.2.0+cpu", bridge.call("TORCH", ""));
             assertEquals("cpu", bridge.torchBuild());
+        }
+    }
+
+    @Test
+    @EnabledOnOs(value = OS.MAC, architectures = "aarch64")
+    @EnabledIfEnvironmentVariable(named = "JPYRUST_FULL_STACK_TEST", matches = "true")
+    public void appleGpuRunsTasksAndReportsOutOfMemory(@TempDir(cleanup = CleanupMode.NEVER) Path dir) throws Exception {
+        Path requirements = Files.writeString(dir.resolve("requirements.txt"), "torch==2.2.0\n");
+        Path modules = Files.createDirectories(dir.resolve("tasks"));
+        Files.writeString(modules.resolve("mps_tasks.py"), String.join("\n",
+                "import os",
+                "import torch",
+                "from jpyrust import config, task",
+                "",
+                "",
+                "@task(\"MATMUL\")",
+                "def matmul(data, args):",
+                "    x = torch.ones(512, 512, device=config[\"device\"])",
+                "    return f\"{(x @ x).device.type} {int((x @ x)[0, 0].item())}\"",
+                "",
+                "",
+                "@task(\"PID\")",
+                "def pid(data, args):",
+                "    return str(os.getpid())",
+                "",
+                "",
+                "@task(\"GPU_OOM\")",
+                "def gpu_oom(data, args):",
+                "    torch.mps.set_per_process_memory_fraction(0.05)",
+                "    torch.empty(4 * 1024 ** 3, dtype=torch.uint8, device=\"mps\").fill_(1)",
+                ""));
+        try (JPyRustBridge bridge = new JPyRustBridge("provision_mps")
+                .requirements(requirements)
+                .moduleDir(modules)
+                .devices("mps")) {
+            bridge.initialize(dir.resolve("work").toString());
+            assertEquals("mps 512", bridge.call("MATMUL", ""));
+            String status = bridge.sendTask("STATUS", "NONE");
+            assertTrue(status.contains("\"device\": \"mps\"") && status.contains("\"name\": \"Apple"), status);
+            String before = bridge.call("PID", "");
+            GpuOutOfMemoryException error = assertThrows(GpuOutOfMemoryException.class, () -> bridge.call("GPU_OOM", ""));
+            assertTrue(error.getMessage().contains("MPS backend out of memory"), error.getMessage());
+            assertNotEquals(before, bridge.call("PID", ""));
         }
     }
 

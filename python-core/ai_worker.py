@@ -35,6 +35,8 @@ def detect_device():
     return "cpu"
 
 def gpu_status():
+    if DEVICE == "mps":
+        return mps_status()
     if DEVICE != "cuda":
         return None
     import torch
@@ -45,6 +47,19 @@ def gpu_status():
         "memory_used_mb": (total - free) // (1024 * 1024),
         "memory_total_mb": total // (1024 * 1024),
     }
+
+def mps_status():
+    import subprocess
+    import torch
+    chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True).stdout.strip()
+    status = {
+        "name": chip or "Apple GPU",
+        "memory_used_mb": torch.mps.driver_allocated_memory() // (1024 * 1024),
+    }
+    # recommended_max_memory exists from torch 2.5; the GPU shares system memory, so this is its working-set limit.
+    if hasattr(torch.mps, "recommended_max_memory"):
+        status["memory_total_mb"] = torch.mps.recommended_max_memory() // (1024 * 1024)
+    return status
 
 DEVICE = detect_device()
 

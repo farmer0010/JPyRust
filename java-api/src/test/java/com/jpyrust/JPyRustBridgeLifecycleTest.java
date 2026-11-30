@@ -116,6 +116,8 @@ public class JPyRustBridgeLifecycleTest {
     public void devicesSetTheWorkerCountAndAreValidated() {
         JPyRustBridge bridge = new JPyRustBridge("lifecycle_test").devices("cuda:0", "CUDA:1", "cpu");
         assertEquals(List.of("cuda:0", "cuda:1", "cpu"), bridge.devices());
+        assertEquals(List.of("mps", "mps"), bridge.devices("MPS", "mps").devices());
+        assertThrows(IllegalArgumentException.class, () -> bridge.devices("mps:0"));
         assertThrows(IllegalArgumentException.class, () -> bridge.devices("gpu0"));
         assertThrows(IllegalArgumentException.class, () -> bridge.devices(new String[0]));
         bridge.workers(2);
