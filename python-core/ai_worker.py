@@ -83,6 +83,7 @@ EXTRA_TASKS = {
     "WHISPER": "audio",
     "NLP_TEXTBLOB": "ml",
     "REGRESSION": "ml",
+    "LLM": "llm",
 }
 
 def initialize_models():
@@ -99,6 +100,7 @@ def load_user_modules():
         "conf": args.conf,
         "whisper_model": args.whisper_model,
         "device": DEVICE,
+        "llm_model": worker_config.get("llm_model", ""),
     })
     extras_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extras")
     for extra in worker_config.get("extras", []):

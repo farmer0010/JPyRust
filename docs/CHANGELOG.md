@@ -1,6 +1,7 @@
 # Changelog
 
 * **Unreleased**
+    * **Feature:** `extras("llm")` with `llmModel(...)` serves a Hugging Face chat model from the worker on CUDA, MPS or CPU. The streaming task `LLM` takes a prompt or chat messages and yields the answer piece by piece; closing the stream stops generation. `jpyrust.llm-model` in the Spring starter, and `examples/llm-chat` relays it as Server-Sent Events.
     * **Feature:** `jpyrust.to_device(array, dtype=None, device=None)` moves a task's input array to `config["device"]` as a `torch` tensor without the `torch.from_numpy` read-only warning or an extra host copy, and returns a writable copy on `cpu`.
     * **Fix:** Streams, bridges and batchers that are dropped without `close()` are cleaned up when they are garbage-collected (`java.lang.ref.Cleaner`), with a warning: an unclosed stream is cancelled and returns its worker, an unclosed bridge stops its Python workers and async threads, and an unclosed batcher stops its timer thread. Before, the worker or processes stayed busy until the JVM exited. The native session no longer holds a strong JNI reference to the bridge, which had kept every bridge reachable.
     * **Feature:** `bridge.batcher(task)` builds a `Batcher` that collects `submit(NDArray)` calls into one array (stacked along a new first axis, up to `maxBatch` items or `maxWait`), runs the task once, and splits the result back to each caller's `CompletableFuture`. On an Apple M5 GPU an MLP served 15–18 times more requests per second than one call per request.

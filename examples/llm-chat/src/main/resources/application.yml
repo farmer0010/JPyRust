@@ -1,0 +1,5 @@
+jpyrust:
+  instance-id: llm-chat
+  extras: llm
+  llm-model: HuggingFaceTB/SmolLM2-360M-Instruct
+  workers: 1

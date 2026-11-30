@@ -220,8 +220,20 @@ try (Stream<String> tokens = bridge.callStream("TOKENS", "Once upon a time")) {
 | `vision` | `YOLO` (`processImage`), `EDGE_DETECT` (`processEdgeDetection`) | `ultralytics`, `torch`, `torchvision`, `opencv-python-headless` | `ultralytics`는 **AGPL-3.0** |
 | `audio` | `WHISPER` (`processAudio`) | `openai-whisper`, `torch` | |
 | `ml` | `NLP_TEXTBLOB` (`processNlp`), `REGRESSION` (`processRegression`) | `pandas`, `scikit-learn`, `textblob` | |
+| `llm` | `LLM` (`callStream`), `llmModel(...)`로 정한 Hugging Face 채팅 모델 | `transformers`, `torch` | 모델 자체의 라이선스 |
 
 extra를 켜지 않고 해당 작업을 부르면 `Task YOLO requires extras("vision")` 오류가 납니다.
+
+`llm` extra는 Hugging Face 채팅 모델을 워커에서 CUDA, Apple Silicon(MPS) 또는 CPU로 돌리고, 답을 조각 단위로 스트리밍합니다. 스트림을 닫으면 생성도 멈춥니다. [`examples/llm-chat`](../examples/llm-chat)은 이를 Spring Boot에서 Server-Sent Events로 전달합니다.
+
+```java
+try (JPyRustBridge llm = new JPyRustBridge("chat").extras("llm").llmModel("HuggingFaceTB/SmolLM2-360M-Instruct")) {
+    llm.initialize();                   // 처음 쓸 때 모델을 Hugging Face 캐시로 내려받음
+    try (Stream<String> answer = llm.callStream("LLM", "{\"messages\": [{\"role\": \"user\", \"content\": \"Hi!\"}]}")) {
+        answer.forEach(System.out::print);
+    }
+}
+```
 
 ```java
 import com.jpyrust.JPyRustBridge;

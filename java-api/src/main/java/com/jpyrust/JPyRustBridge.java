@@ -70,7 +70,7 @@ public class JPyRustBridge implements AutoCloseable {
             Map.entry("3.14.10-aarch64-unknown-linux-gnu", "e59f83159984a55e719bb3805a0b2b5b281f645769222218084b78b92eedc07f"),
             Map.entry("3.14.10-x86_64-unknown-linux-gnu", "3fe0d7c0538eb5d190c34582992d26230532551355cbd789fabc6591621cfc07"),
             Map.entry("3.14.10-x86_64-pc-windows-msvc", "b9bee0a6f590914a495a8305701951e543b4475bb620d11661b49052b990456b"));
-    private static final List<String> AVAILABLE_EXTRAS = List.of("vision", "audio", "ml");
+    private static final List<String> AVAILABLE_EXTRAS = List.of("vision", "audio", "ml", "llm");
     private static final System.Logger LOGGER = System.getLogger("com.jpyrust");
     static final Cleaner CLEANER = Cleaner.create();
 
@@ -98,6 +98,7 @@ public class JPyRustBridge implements AutoCloseable {
     private String modelPath = "yolov8n.pt";
     private float confidence = 0.5f;
     private String whisperModelPath = "";
+    private String llmModel = "";
     private Duration startupTimeout = Duration.ofSeconds(600);
     private Duration taskTimeout = Duration.ofSeconds(300);
     private int workerCount = 1;
@@ -163,6 +164,12 @@ public class JPyRustBridge implements AutoCloseable {
     public synchronized JPyRustBridge whisperModel(String path) {
         requireNotInitialized("whisperModel");
         this.whisperModelPath = path;
+        return this;
+    }
+
+    public synchronized JPyRustBridge llmModel(String nameOrPath) {
+        requireNotInitialized("llmModel");
+        this.llmModel = nameOrPath;
         return this;
     }
 
@@ -386,7 +393,8 @@ public class JPyRustBridge implements AutoCloseable {
             json.append('"').append(moduleDirs.get(i).toString().replace("\\", "\\\\").replace("\"", "\\\""))
                     .append('"');
         }
-        json.append("]}\n");
+        json.append("], \"llm_model\": \"").append(llmModel.replace("\\", "\\\\").replace("\"", "\\\""))
+                .append("\"}\n");
         Files.writeString(configFile, json.toString());
     }
 
