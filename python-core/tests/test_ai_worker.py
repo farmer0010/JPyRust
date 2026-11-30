@@ -4,6 +4,7 @@ import os
 import struct
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -128,9 +129,10 @@ def boom(data, args):
 '''
 
 
-def start_daemon(work_dir, module_dir=None, prelude="", extras=()):
+def start_daemon(work_dir, module_dir=None, prelude="", extras=(), llm_model=""):
     with open(os.path.join(work_dir, "worker.json"), "w", encoding="utf-8") as f:
-        json.dump({"extras": list(extras), "module_dirs": [str(module_dir)] if module_dir else []}, f)
+        json.dump({"extras": list(extras), "module_dirs": [str(module_dir)] if module_dir else [],
+                   "llm_model": llm_model}, f)
     script = (
         prelude
         + "import runpy, sys\n"
@@ -429,6 +431,125 @@ def test_streaming_through_daemon(tmp_path):
         proc.stdin.write("STREAM STATUS s7 NONE\n")
         proc.stdin.flush()
         assert read_line(proc) == "ERROR Task STATUS cannot be streamed"
+        stop(proc)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+FAKE_TRANSFORMERS = '''import queue, sys, time, types
+torch = types.ModuleType("torch")
+torch.float16, torch.float32 = "float16", "float32"
+torch.cuda = types.SimpleNamespace(is_available=lambda: False)
+torch.backends = types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: False))
+class NoGrad:
+    def __enter__(self):
+        pass
+    def __exit__(self, *exc):
+        pass
+torch.no_grad = NoGrad
+sys.modules["torch"] = torch
+fake = types.ModuleType("transformers")
+class Batch(dict):
+    def to(self, device):
+        return self
+class Tokenizer:
+    chat_template = "chat"
+    @classmethod
+    def from_pretrained(cls, name):
+        if name == "missing":
+            raise OSError("no such model")
+        return cls()
+    def apply_chat_template(self, messages, **kwargs):
+        return Batch(text=messages[-1]["content"])
+class Model:
+    device = "cpu"
+    @classmethod
+    def from_pretrained(cls, name, torch_dtype):
+        return cls()
+    def to(self, device):
+        return self
+    def eval(self):
+        return self
+    def generate(self, text, streamer, max_new_tokens, stopping_criteria, **options):
+        if text == "fail":
+            raise RuntimeError("generation broke")
+        for i in range(max_new_tokens):
+            if any(stop(None, None) for stop in stopping_criteria):
+                break
+            streamer.on_finalized_text(f"{text}{i} ")
+            time.sleep(0.001)
+        streamer.end()
+class Streamer:
+    def __init__(self, tokenizer, **kwargs):
+        self.queue = queue.Queue()
+    def on_finalized_text(self, text):
+        self.queue.put(text)
+    def end(self):
+        self.queue.put(None)
+    def __iter__(self):
+        while (item := self.queue.get()) is not None:
+            yield item
+fake.AutoTokenizer, fake.AutoModelForCausalLM, fake.TextIteratorStreamer = Tokenizer, Model, Streamer
+fake.StoppingCriteria, fake.StoppingCriteriaList = object, list
+sys.modules["transformers"] = fake
+'''
+
+
+def stream(proc, work_dir, task, request_id, payload, cancel_after=None):
+    write_input_file(work_dir, request_id, payload)
+    proc.stdin.write(f"STREAM {task} {request_id}\n")
+    proc.stdin.flush()
+    chunks = []
+    while True:
+        line = read_line(proc)
+        if not line.startswith("CHUNK "):
+            return chunks, line
+        chunks.append(read_output_file(work_dir, request_id).decode("utf-8"))
+        proc.stdin.write("CANCEL\n" if len(chunks) == cancel_after else "NEXT\n")
+        proc.stdin.flush()
+
+
+def test_llm_extra_streams_tokens_and_stops_when_cancelled(tmp_path):
+    proc = start_daemon(tmp_path, prelude=FAKE_TRANSFORMERS, extras=["llm"], llm_model="tiny")
+    try:
+        assert read_line(proc) == "READY"
+        assert stream(proc, tmp_path, "LLM", "l1", b"hi")[0][:2] == ["hi0 ", "hi1 "]
+        request = json.dumps({"messages": [{"role": "user", "content": "w"}], "max_tokens": 3}).encode()
+        assert stream(proc, tmp_path, "LLM", "l2", request) == (["w0 ", "w1 ", "w2 "], "END")
+
+        started = time.monotonic()
+        long = json.dumps({"prompt": "x", "max_tokens": 1000000}).encode()
+        assert stream(proc, tmp_path, "LLM", "l3", long, cancel_after=1) == (["x0 "], "END")
+        assert time.monotonic() - started < 10
+
+        assert stream(proc, tmp_path, "LLM", "l4", b"fail") == ([], "ERROR RuntimeError: generation broke")
+        stop(proc)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+@pytest.mark.parametrize("llm_model, reason", [
+    ("", "no model set; configure llmModel(...) or jpyrust.llm-model"),
+    ("missing", "missing failed to load: OSError: no such model"),
+])
+def test_llm_extra_reports_why_the_model_is_unavailable(tmp_path, llm_model, reason):
+    proc = start_daemon(tmp_path, prelude=FAKE_TRANSFORMERS, extras=["llm"], llm_model=llm_model)
+    try:
+        assert read_line(proc) == "READY"
+        assert stream(proc, tmp_path, "LLM", "l1", b"hi") == ([], f"ERROR RuntimeError: LLM model not available: {reason}")
+        stop(proc)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_llm_task_needs_the_llm_extra(tmp_path):
+    proc = start_daemon(tmp_path)
+    try:
+        assert read_line(proc) == "READY"
+        assert execute(proc, tmp_path, "LLM", "r1", b"") == 'ERROR Task LLM requires extras("llm")'
         stop(proc)
     finally:
         if proc.poll() is None:

@@ -25,7 +25,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | Method | Default | Effect |
 | --- | --- | --- |
 | `requirements(Path file)` | bundled `requirements.txt` (`numpy`) | pip requirements for the worker environment. A change re-runs `pip install` on the next `initialize()`. |
-| `extras(String... names)` | none | Adds built-in task bundles: `vision` (YOLO, EDGE_DETECT), `audio` (WHISPER), `ml` (NLP_TEXTBLOB, REGRESSION). Their requirements are appended. Unknown names throw `IllegalArgumentException`. |
+| `extras(String... names)` | none | Adds built-in task bundles: `vision` (YOLO, EDGE_DETECT), `audio` (WHISPER), `ml` (NLP_TEXTBLOB, REGRESSION), `llm` (LLM). Their requirements are appended. Unknown names throw `IllegalArgumentException`. |
 | `moduleDir(Path dir)` | none | Every `*.py` in the directory is imported at worker start. Can be called more than once. |
 | `pythonVersion(String version)` | `"3.11"` | CPython to download: `"3.11"`, `"3.12"`, `"3.13"` or `"3.14"`. A change rebuilds the venv on the next `initialize()`. The built-in extras need 3.11 or 3.12. |
 | `python(Path interpreter)` | downloaded CPython | Builds the venv from an existing interpreter (`--system-site-packages`) instead of downloading one. Overrides `pythonVersion`. |
@@ -35,6 +35,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `timeouts(Duration startup, Duration task)` | 600 s, 300 s | Startup covers interpreter start and module import (model loading). A task that exceeds its timeout kills the worker. |
 | `model(String path, float confidence)` | `yolov8n.pt`, 0.5 | YOLO model and threshold for the `vision` extra. |
 | `whisperModel(String path)` | none | Whisper model name or checkpoint for the `audio` extra. |
+| `llmModel(String nameOrPath)` | none | Hugging Face model id or local directory for the `llm` extra. Each worker loads it at startup, in float16 on a GPU and float32 on CPU. |
 
 `initialize(String workDirectory)` uses a different directory than `~/.jpyrust/<id>`. The longer `initialize(workDir, modelPath, confidence[, memoryKey[, whisperModelPath]])` overloads remain for 1.x code; prefer `model(...)` and `whisperModel(...)`.
 
@@ -150,6 +151,23 @@ All are unchecked.
 | `GpuOutOfMemoryException` | The task raised CUDA `OutOfMemoryError` or MPS `out of memory`; a subclass of `TaskFailedException` | Restarted, so the next call starts with free GPU memory |
 | `JPyRustException` | Base class; also thrown for provisioning failures (`Failed to initialize JPyRustBridge`) and invalid buffers | — |
 
+## LLM extra
+
+`extras("llm")` with `llmModel("HuggingFaceTB/SmolLM2-360M-Instruct")` (or any Hugging Face causal language model) adds the streaming task `LLM`.
+
+```java
+try (Stream<String> pieces = bridge.callStream("LLM",
+        "{\"messages\": [{\"role\": \"user\", \"content\": \"Hi!\"}], \"max_tokens\": 128, \"temperature\": 0.7}")) {
+    pieces.forEach(System.out::print);
+}
+```
+
+* The input is a prompt, or JSON with `messages` (chat roles, rendered by the model's chat template) or `prompt`, plus `max_tokens` (default 256) and `temperature` (default 0, greedy).
+* Pieces arrive as the model produces them. Closing the stream stops generation at the next token, so a client that disconnects frees the GPU.
+* Each worker holds its own copy of the model and answers one request at a time; `workers(n)` or `devices(...)` serve requests in parallel at n times the memory. The task timeout applies to the time between pieces.
+* If the model is not set or fails to load, `LLM` throws `TaskFailedException` with the reason. Models download into the Hugging Face cache (`HF_HOME`) on first use, within the startup timeout.
+* It runs on `transformers` 4.57 with the extras' torch 2.2. Engines with continuous batching such as vLLM are not included.
+
 ## Python side
 
 ```python
@@ -241,5 +259,6 @@ jpyrust:
 | `jpyrust.startup-timeout`, `jpyrust.task-timeout` | `600s`, `300s` | `timeouts(...)` |
 | `jpyrust.model`, `jpyrust.confidence` | `yolov8n.pt`, `0.5` | `model(...)` |
 | `jpyrust.whisper-model` | none | `whisperModel(...)` |
+| `jpyrust.llm-model` | none | `llmModel(...)` |
 
 Inject `JPyRustTemplate` for `call(...)` and `callAsync(...)`. With Micrometer on the classpath every call records the timer `jpyrust.calls` (tags `task`, `outcome`), and with Actuator `/actuator/health` gets a `jpyRust` component that sends `STATUS` to a worker.

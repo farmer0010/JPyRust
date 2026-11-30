@@ -24,6 +24,7 @@ public class JPyRustProperties {
     private String model = "yolov8n.pt";
     private float confidence = 0.5f;
     private String whisperModel = "";
+    private String llmModel = "";
 
     public String getInstanceId() {
         return instanceId;
@@ -143,5 +144,13 @@ public class JPyRustProperties {
 
     public void setWhisperModel(String whisperModel) {
         this.whisperModel = whisperModel;
+    }
+
+    public String getLlmModel() {
+        return llmModel;
+    }
+
+    public void setLlmModel(String llmModel) {
+        this.llmModel = llmModel;
     }
 }

@@ -221,8 +221,20 @@ The built-in AI tasks are opt-in **extras**. The default install is only `numpy`
 | `vision` | `YOLO` (`processImage`), `EDGE_DETECT` (`processEdgeDetection`) | `ultralytics`, `torch`, `torchvision`, `opencv-python-headless` | `ultralytics` is **AGPL-3.0** |
 | `audio` | `WHISPER` (`processAudio`) | `openai-whisper`, `torch` | |
 | `ml` | `NLP_TEXTBLOB` (`processNlp`), `REGRESSION` (`processRegression`) | `pandas`, `scikit-learn`, `textblob` | |
+| `llm` | `LLM` (`callStream`), a Hugging Face chat model set with `llmModel(...)` | `transformers`, `torch` | the model's own license |
 
 Calling a task without its extra fails with `Task YOLO requires extras("vision")`.
+
+The `llm` extra serves a Hugging Face chat model from the worker, on CUDA, Apple Silicon (MPS) or CPU, and streams the answer piece by piece. Closing the stream stops generation. [`examples/llm-chat`](examples/llm-chat) relays it as Server-Sent Events from Spring Boot.
+
+```java
+try (JPyRustBridge llm = new JPyRustBridge("chat").extras("llm").llmModel("HuggingFaceTB/SmolLM2-360M-Instruct")) {
+    llm.initialize();                   // downloads the model into the Hugging Face cache on first use
+    try (Stream<String> answer = llm.callStream("LLM", "{\"messages\": [{\"role\": \"user\", \"content\": \"Hi!\"}]}")) {
+        answer.forEach(System.out::print);
+    }
+}
+```
 
 ```java
 import com.jpyrust.JPyRustBridge;
