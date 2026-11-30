@@ -1,6 +1,7 @@
 # 변경 이력
 
 * **Unreleased**
+    * **기능:** OpenTelemetry 트레이싱. 클래스패스에 `opentelemetry-api`가 있으면(선택 사항이며 JPyRust가 의존하지 않음) `call`, `callAsync`, `callStream`이 client span을 만들고 W3C `traceparent`를 워커로 보냅니다. 워커에 `opentelemetry` 패키지가 있으면 작업을 그 아래 server span에서 실행하므로, Java와 Python의 span이 trace 하나로 이어집니다. Spring Boot처럼 전역으로 등록하지 않는 인스턴스는 `JPyRustTracing.use(openTelemetry)`로 지정합니다.
     * **기능:** `bridge.proxy(MyTasks.class)`(그리고 `JPyRustTemplate.proxy(...)`)가 Java 인터페이스를 작업으로 구현합니다. 메서드는 이름이 같은 작업이나 `@Task("NAME")`의 작업에 대응하고, `byte[]`·`String`·`NDArray` 입력과 선택적 `args`를 받으며, `void`·`byte[]`·`String`·`NDArray`·숫자·`boolean` 또는 그것들의 `CompletableFuture`·`Stream`을 돌려줍니다. 지원하지 않는 시그니처는 프록시를 만들 때 거부합니다.
     * **기능:** `extras("llm")`과 `llmModel(...)`로 Hugging Face 채팅 모델을 워커에서 CUDA, MPS 또는 CPU로 서빙합니다. 스트리밍 작업 `LLM`은 프롬프트나 채팅 메시지를 받아 답을 조각 단위로 돌려주고, 스트림을 닫으면 생성을 멈춥니다. Spring starter에 `jpyrust.llm-model`이 추가되고, `examples/llm-chat`은 이를 Server-Sent Events로 전달합니다.
     * **기능:** `jpyrust.to_device(array, dtype=None, device=None)`는 작업 입력 배열을 `config["device"]`의 `torch` 텐서로 옮깁니다. `torch.from_numpy`의 읽기 전용 경고도, 호스트에서 한 번 더 하는 복사도 없고, `cpu`에서는 쓸 수 있는 사본을 돌려줍니다.

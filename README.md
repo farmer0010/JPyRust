@@ -172,6 +172,7 @@ byte[] raw = bridge.call("WORD_COUNT", bytes, "any args here");  // raw bytes in
 * `requirements(...)` replaces the bundled core `requirements.txt`; requirements of enabled extras are appended to it. The install is keyed by the file's SHA-256, so changing it re-runs `pip install` on the next `initialize()`.
 * Calls from several threads run in parallel with `workers(n)`; `callAsync(...)` returns a `CompletableFuture`. See [the API reference](docs/API.md) for every option.
 * `bridge.proxy(MyTasks.class)` implements a Java interface with tasks: each method calls the task named after it (or `@Task("NAME")`) and converts the result, so `double score(String text)` returns a `double`. See [Typed calls](docs/API.md#typed-calls).
+* With OpenTelemetry on the classpath, each call is a client span and its trace continues in Python: a task runs in a server span under it, so spans the task creates land in the same trace. See [Tracing](docs/API.md#tracing-opentelemetry).
 
 
 ### 3. Arrays (NumPy)

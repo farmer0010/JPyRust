@@ -79,6 +79,37 @@ try (Stream<String> tokens = bridge.callStream("TOKENS", "Once upon a time")) {
 * Yielded values follow the `call` rules: `bytes`, `str`, `numpy.ndarray` (map with `NDArray::fromNpy`) or JSON. A task that returns instead of yielding gives a stream of one element. Calling a generator task with `call` throws `TaskFailedException`.
 * `JPyRustTemplate.callStream` records one `jpyrust.calls` timer per stream, when it is closed. In Spring MVC, return a `StreamingResponseBody` that writes each element as a Server-Sent Event (see `examples/spring-boot`).
 
+## Tracing (OpenTelemetry)
+
+When `opentelemetry-api` is on the classpath, `call`, `callAsync` and `callStream` (and everything built on them: proxies, batchers, `JPyRustTemplate`) are traced, and the trace continues into Python.
+
+```
+request (your span)
+└── jpyrust SCORE        Java, kind CLIENT, attribute jpyrust.task
+    └── SCORE            Python, kind SERVER
+        └── model.predict   a span your task creates
+```
+
+* JPyRust uses `GlobalOpenTelemetry`, which the OpenTelemetry Java agent or `OpenTelemetrySdk...buildAndRegisterGlobal()` sets. Spring Boot creates an `OpenTelemetry` bean without registering it globally, so pass it once: `JPyRustTracing.use(openTelemetry)`, for example from a `@Bean` method or an `ApplicationRunner`.
+* Without an SDK, the caller's trace is still propagated, so Python spans join a trace started elsewhere (for example by Micrometer Tracing with its OpenTelemetry bridge); JPyRust's own client spans are then not recorded. Without `opentelemetry-api` on the classpath nothing is traced and calls are unchanged.
+* A failed call records the exception and sets the span status to `ERROR` on both sides. A stream is one span from the call until it ends or is closed; `callAsync` keeps the caller's context on the worker thread.
+* The worker reads the W3C `traceparent` that Java sends with each call and removes it before the task sees `args`. With the `opentelemetry` package installed in the worker's environment, the task runs in a server span under it; configure exporting in a task module as for any Python service:
+
+```python
+# python/tasks/tracing.py, with opentelemetry-sdk and opentelemetry-exporter-otlp in requirements.txt
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+provider = TracerProvider(resource=Resource.create({"service.name": "orders-python"}))
+provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))   # OTEL_EXPORTER_OTLP_ENDPOINT
+trace.set_tracer_provider(provider)
+```
+
+* Built-in convenience methods that predate `call` (`processImage`, `processAudio`, `sendTask`, ...) are not traced.
+
 ## Typed calls
 
 `proxy(Class<T>)` returns an implementation of a Java interface whose methods call tasks, so call sites use Java types instead of task names and byte arrays.
