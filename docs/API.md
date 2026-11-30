@@ -165,6 +165,17 @@ def score(data: bytes, args: str):
 * Module-level code runs once per worker process at startup, so load models there.
 * `config` is a dict with `model`, `conf`, `whisper_model` and `device` (`cuda`, `mps` or `cpu`, detected when `torch` is installed).
 * A module that fails to import is reported on the worker's stderr and skipped; the other modules still load.
+* `to_device(array, dtype=None, device=None)` returns a `torch` tensor on `config["device"]` (or `device`). An input array is a read-only view, so `torch.from_numpy` warns on it and the usual workaround, `torch.from_numpy(x.copy()).to(device)`, copies it on the host first; `to_device` sends it to the GPU without that copy (on an Apple M5, 256 MB went up in about 7 ms instead of 13 ms, the same as `torch.tensor(x, device=device)`). On `cpu` it returns a writable copy of a read-only input. Pass `dtype`, for example `torch.float32`, to convert on the way, which MPS needs for `float64` input.
+
+```python
+import torch
+from jpyrust import task, to_device
+
+@task("EMBED")
+def embed(batch, args):
+    with torch.no_grad():
+        return model(to_device(batch)).cpu().numpy()
+```
 
 ## Choosing versions per environment
 

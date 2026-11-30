@@ -69,17 +69,20 @@ public class PythonProvisioningTest {
     @EnabledOnOs(value = OS.MAC, architectures = "aarch64")
     @EnabledIfEnvironmentVariable(named = "JPYRUST_FULL_STACK_TEST", matches = "true")
     public void appleGpuRunsTasksAndReportsOutOfMemory(@TempDir(cleanup = CleanupMode.NEVER) Path dir) throws Exception {
-        Path requirements = Files.writeString(dir.resolve("requirements.txt"), "torch==2.2.0\n");
+        Path requirements = Files.writeString(dir.resolve("requirements.txt"), "torch==2.2.0\nnumpy==1.26.4\n");
         Path modules = Files.createDirectories(dir.resolve("tasks"));
         Files.writeString(modules.resolve("mps_tasks.py"), String.join("\n",
                 "import os",
                 "import torch",
-                "from jpyrust import config, task",
+                "import warnings",
+                "from jpyrust import task, to_device",
                 "",
                 "",
                 "@task(\"MATMUL\")",
                 "def matmul(data, args):",
-                "    x = torch.ones(512, 512, device=config[\"device\"])",
+                "    with warnings.catch_warnings():",
+                "        warnings.simplefilter(\"error\")",
+                "        x = to_device(data)",
                 "    return f\"{(x @ x).device.type} {int((x @ x)[0, 0].item())}\"",
                 "",
                 "",
@@ -98,7 +101,10 @@ public class PythonProvisioningTest {
                 .moduleDir(modules)
                 .devices("mps")) {
             bridge.initialize(dir.resolve("work").toString());
-            assertEquals("mps 512", bridge.call("MATMUL", ""));
+            float[] ones = new float[512 * 512];
+            java.util.Arrays.fill(ones, 1f);
+            NDArray input = NDArray.of(ones, 512, 512);
+            assertEquals("mps 512", new String(bridge.call("MATMUL", input.toNpy(), ""), StandardCharsets.UTF_8));
             String status = bridge.sendTask("STATUS", "NONE");
             assertTrue(status.contains("\"device\": \"mps\"") && status.contains("\"name\": \"Apple"), status);
             String before = bridge.call("PID", "");
