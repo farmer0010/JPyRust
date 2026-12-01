@@ -30,8 +30,7 @@ public class NativeLoaderTest {
         String os = System.getProperty("os.name").toLowerCase();
         String osDir = os.contains("win") ? "windows" : os.contains("mac") ? "darwin" : "linux";
         String ext = os.contains("win") ? ".dll" : os.contains("mac") ? ".dylib" : ".so";
-        String path = "/natives/" + osDir + "-" + NativeLoader.normalizeArch(System.getProperty("os.arch"))
-                + "/jpyrust" + ext;
+        String path = "/natives/" + NativeLoader.platformDir(osDir) + "/jpyrust" + ext;
         assertNotNull(NativeLoader.class.getResource(path), "missing bundled native: " + path);
     }
 }

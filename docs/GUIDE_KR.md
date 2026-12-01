@@ -24,7 +24,7 @@ Java 애플리케이션에서 JPyRust를 설치하고, 초기화하고, 호출�
 | :--- | :--- |
 | Java | 17 이상 |
 | 플랫폼 | Windows, macOS, Linux (x86_64) |
-| Python | 필요 없음. Windows·macOS·Linux 모두 첫 실행 때 체크섬 검증된 포터블 CPython(python-build-standalone, 기본 3.11, `pythonVersion(...)`으로 3.12~3.14)을 내려받아 격리된 venv를 만듭니다. Alpine(musl)은 `python(...)`이 필요합니다. |
+| Python | 필요 없음. Windows·macOS·Linux 모두 첫 실행 때 체크섬 검증된 포터블 CPython(python-build-standalone, 기본 3.11, `pythonVersion(...)`으로 3.12~3.14)을 내려받아 격리된 venv를 만듭니다. Alpine(musl)도 지원합니다. |
 | Docker | glibc 이미지에서 동작합니다. 첫 실행 때 컨테이너 안으로 Python을 내려받습니다. |
 
 ## 설치

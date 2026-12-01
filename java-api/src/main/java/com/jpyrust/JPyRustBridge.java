@@ -53,21 +53,29 @@ public class JPyRustBridge implements AutoCloseable {
             Map.entry("3.11.18-x86_64-apple-darwin", "9ff3ea8df9037e692939a3f2348f5fd760239ab8eb9d0d2d11d099457dda63a0"),
             Map.entry("3.11.18-aarch64-unknown-linux-gnu", "623a370be4489d8c35c7a274be02f3007a030618cda29025780beb416c6c8861"),
             Map.entry("3.11.18-x86_64-unknown-linux-gnu", "ac0b758b6ae4ba1cb87f7091eb6bb17c9a383a9bcdb5c18493cdd4f34e35ae8c"),
+            Map.entry("3.11.18-x86_64-unknown-linux-musl", "fa15a84daa4927a9fbe8b9fcc7f574c58003816b90ff8216f66f5d72007bf9b4"),
+            Map.entry("3.11.18-aarch64-unknown-linux-musl", "b5ea5fc21de3128965bc63a5f27601da666f87b3d07fbfc814222ae64521752b"),
             Map.entry("3.11.18-x86_64-pc-windows-msvc", "5ca7e23bbcc8933a75f4ae9c3a5e5d1ffae5fd143aec9a9d77cf5124cc6e0eef"),
             Map.entry("3.12.16-aarch64-apple-darwin", "e956e60bc9465d577ef8062059aa05cd3a2665b4b8678a2ed24e432368330b8f"),
             Map.entry("3.12.16-x86_64-apple-darwin", "83f2922437e6d546d0fcdb8c11f150a8e52787e8d9ea8651b1974e20908eb1bc"),
             Map.entry("3.12.16-aarch64-unknown-linux-gnu", "4792f81750282597fb2a3389fe18b945ed2ba6aad5e45ad406d122c58cb33081"),
             Map.entry("3.12.16-x86_64-unknown-linux-gnu", "c2f87d4b4e8db3abddb0f116c6ccfc503d0cbdbb9ee8faacddad1b679ec12e99"),
+            Map.entry("3.12.16-x86_64-unknown-linux-musl", "4f38d67f42dd29535e49b0ccdd6bc25ac7748b2c4550de78d8879ea4076ee9b3"),
+            Map.entry("3.12.16-aarch64-unknown-linux-musl", "d92d39867d6f16d81876b683c088373e2a965407c2011ad9979ffb4859a8bdcb"),
             Map.entry("3.12.16-x86_64-pc-windows-msvc", "e23fe5b16926de1d81661b1a97352e89fb167549c55a6825796ccd0f32ec7f1b"),
             Map.entry("3.13.18-aarch64-apple-darwin", "1afd3983237c2a10277345f235be730e9cb49a123e0574ed252dbf3a841a24e4"),
             Map.entry("3.13.18-x86_64-apple-darwin", "a46bcdeecd28ba253522b321dcb3806da1b0ff581479fc1d27e9613e3ac44764"),
             Map.entry("3.13.18-aarch64-unknown-linux-gnu", "d25a65036d5e149db902fa52ad65878d0c00e9301360ec197832f99063087e9e"),
             Map.entry("3.13.18-x86_64-unknown-linux-gnu", "50c774f6674740739f791c05a9177ed03e2fe02abebda9bca3512eb7309b37cc"),
+            Map.entry("3.13.18-x86_64-unknown-linux-musl", "5c917c146e2ece56111666fde1299b65d6cbfba42fc6e795038c0cc763f82174"),
+            Map.entry("3.13.18-aarch64-unknown-linux-musl", "cbda367ec9db42b7f9c2bd7c1418c7c640c5d39ecf1c22feebe2d1bee6efd0d9"),
             Map.entry("3.13.18-x86_64-pc-windows-msvc", "7e93813bd362c6413f30788b248590e2f169df2d17dcac81aafbcc7a6eeb542c"),
             Map.entry("3.14.10-aarch64-apple-darwin", "42031ed5f0d38777335252c8c77d64708c8010dd67c128246bdec25000672666"),
             Map.entry("3.14.10-x86_64-apple-darwin", "f6c82fcf867b4aaadd373ac97699ad95fbb9c96f9ecf9b25775943aa5458b87f"),
             Map.entry("3.14.10-aarch64-unknown-linux-gnu", "e59f83159984a55e719bb3805a0b2b5b281f645769222218084b78b92eedc07f"),
             Map.entry("3.14.10-x86_64-unknown-linux-gnu", "3fe0d7c0538eb5d190c34582992d26230532551355cbd789fabc6591621cfc07"),
+            Map.entry("3.14.10-x86_64-unknown-linux-musl", "f62b3abda3feae720ace6a9180ef4ea761a62e60917247d6b622cf69caab239d"),
+            Map.entry("3.14.10-aarch64-unknown-linux-musl", "04059957a8a5d4fb858f26191cc6d193428de6f914ebfbe0591aee0bd29ff13f"),
             Map.entry("3.14.10-x86_64-pc-windows-msvc", "b9bee0a6f590914a495a8305701951e543b4475bb620d11661b49052b990456b"));
     private static final List<String> AVAILABLE_EXTRAS = List.of("vision", "audio", "ml", "llm");
     private static final System.Logger LOGGER = System.getLogger("com.jpyrust");
@@ -407,7 +415,8 @@ public class JPyRustBridge implements AutoCloseable {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         boolean isWindows = os.contains("win");
         String arch = NativeLoader.normalizeArch(System.getProperty("os.arch"));
-        String triple = arch + (isWindows ? "-pc-windows-msvc" : os.contains("mac") ? "-apple-darwin" : "-unknown-linux-gnu");
+        String triple = arch + (isWindows ? "-pc-windows-msvc" : os.contains("mac") ? "-apple-darwin"
+                : NativeLoader.isMusl() ? "-unknown-linux-musl" : "-unknown-linux-gnu");
         String version = STANDALONE_PYTHON.get(pythonVersion);
         String sha256 = STANDALONE_SHA256.get(version + "-" + triple);
         if (sha256 == null) {
