@@ -22,11 +22,13 @@ final class TorchBuilds {
     static final String CPU = "cpu";
     static final String INDEX = "https://download.pytorch.org/whl/";
 
-    private static final List<String> CUDA_BUILDS = List.of("cu128", "cu126", "cu124", "cu121", "cu118");
+    private static final List<String> CUDA_BUILDS = List.of("cu132", "cu130", "cu129", "cu128", "cu126", "cu124", "cu121", "cu118");
     private static final Pattern BUILD = Pattern.compile("default|auto|cpu|cu\\d{3}|rocm\\d+(\\.\\d+)*");
     private static final Pattern DRIVER_CUDA = Pattern.compile("CUDA Version:\\s*(\\d+)\\.(\\d+)");
     private static final Pattern TORCH_LINE = Pattern.compile("^\\s*(torch|torchvision|torchaudio)\\s*([=<>!~;\\[].*)?$");
     private static final Pattern TORCH_PIN = Pattern.compile("^\\s*torch\\s*==\\s*([0-9][^\\s;]*)");
+    private static final Pattern PYTHON_MARKER =
+            Pattern.compile(";\\s*python_version\\s*(<=|>=|==|!=|<|>)\\s*[\"'](\\d+)\\.(\\d+)[\"']\\s*$");
 
     private TorchBuilds() {
     }
@@ -51,14 +53,34 @@ final class TorchBuilds {
         return lines;
     }
 
-    static Optional<String> pinnedTorch(List<String> torchLines) {
+    // The extras pin a different torch per Python version ("torch==2.2.0; python_version < \"3.13\""). Without a
+    // known version (a custom interpreter) the first pin is used.
+    static Optional<String> pinnedTorch(List<String> torchLines, String pythonVersion) {
         for (String line : torchLines) {
             Matcher matcher = TORCH_PIN.matcher(line);
-            if (matcher.find()) {
+            if (matcher.find() && (pythonVersion == null || appliesTo(line, pythonVersion))) {
                 return Optional.of(matcher.group(1));
             }
         }
         return Optional.empty();
+    }
+
+    private static boolean appliesTo(String line, String pythonVersion) {
+        Matcher marker = PYTHON_MARKER.matcher(line);
+        if (!marker.find()) {
+            return true;
+        }
+        String[] parts = pythonVersion.split("\\.");
+        int actual = Integer.parseInt(parts[0]) * 100 + Integer.parseInt(parts[1]);
+        int bound = Integer.parseInt(marker.group(2)) * 100 + Integer.parseInt(marker.group(3));
+        return switch (marker.group(1)) {
+            case "<" -> actual < bound;
+            case "<=" -> actual <= bound;
+            case ">" -> actual > bound;
+            case ">=" -> actual >= bound;
+            case "==" -> actual == bound;
+            default -> actual != bound;
+        };
     }
 
     static Optional<String> driverCuda(String nvidiaSmiOutput) {

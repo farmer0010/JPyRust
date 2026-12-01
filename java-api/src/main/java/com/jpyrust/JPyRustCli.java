@@ -87,7 +87,7 @@ public final class JPyRustCli {
         out.printf("  Cache     %s%n", cachedPythons());
         out.println();
         out.println("Recommended");
-        out.printf("  python-version  3.11 (3.12-3.14 work when you do not use the built-in extras)%n");
+        out.printf("  python-version  3.11 (3.12-3.14 also work; the built-in extras use torch 2.2 on 3.11-3.12 and torch 2.14 on 3.13+)%n");
         out.printf("  torch           %s%s%n", torch, torch.equals(TorchBuilds.CPU) && !mac
                 ? " (no GPU: the CPU build skips gigabytes of CUDA libraries)" : "");
         if (gpus > 1) {

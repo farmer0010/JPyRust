@@ -104,15 +104,6 @@ public class JPyRustBridgeLifecycleTest {
     }
 
     @Test
-    public void extrasOnPythonWithoutPinnedWheelsFailBeforeDownloading(@TempDir Path dir) {
-        JPyRustBridge bridge = new JPyRustBridge("lifecycle_test").pythonVersion("3.13").extras("ml");
-        JPyRustException error = assertThrows(JPyRustException.class, () -> bridge.initialize(dir.toString()));
-        assertInstanceOf(IllegalStateException.class, error.getCause());
-        assertTrue(error.getCause().getMessage().contains("pythonVersion(\"3.13\")"), error.getCause().getMessage());
-        assertFalse(Files.exists(dir.resolve("venv")));
-    }
-
-    @Test
     public void devicesSetTheWorkerCountAndAreValidated() {
         JPyRustBridge bridge = new JPyRustBridge("lifecycle_test").devices("cuda:0", "CUDA:1", "cpu");
         assertEquals(List.of("cuda:0", "cuda:1", "cpu"), bridge.devices());

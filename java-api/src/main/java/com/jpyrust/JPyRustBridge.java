@@ -48,7 +48,6 @@ public class JPyRustBridge implements AutoCloseable {
             "3.12", "3.12.16",
             "3.13", "3.13.18",
             "3.14", "3.14.10");
-    private static final List<String> EXTRAS_PYTHON_VERSIONS = List.of("3.11", "3.12");
     private static final Map<String, String> STANDALONE_SHA256 = Map.ofEntries(
             Map.entry("3.11.18-aarch64-apple-darwin", "73f1ed14486aa278d331e95f7d6d452f5cfb69d90b418e26e62fd4846d53557d"),
             Map.entry("3.11.18-x86_64-apple-darwin", "9ff3ea8df9037e692939a3f2348f5fd760239ab8eb9d0d2d11d099457dda63a0"),
@@ -328,12 +327,6 @@ public class JPyRustBridge implements AutoCloseable {
 
     private void setupEmbeddedPython(Path targetDir) throws Exception {
         boolean isWindows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
-        if (!extras.isEmpty() && pythonInterpreter == null && !EXTRAS_PYTHON_VERSIONS.contains(pythonVersion)) {
-            throw new IllegalStateException("extras " + extras + " pin packages for Python "
-                    + String.join(" and ", EXTRAS_PYTHON_VERSIONS) + "; pythonVersion(\"" + pythonVersion
-                    + "\") cannot install them");
-        }
-
         NativeLoader.extractFile("/ai_worker.py", targetDir.resolve("ai_worker.py"));
         NativeLoader.extractFile("/jpyrust.py", targetDir.resolve("jpyrust.py"));
         Path requirements = targetDir.resolve("requirements.txt");
@@ -368,7 +361,7 @@ public class JPyRustBridge implements AutoCloseable {
         boolean mac = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
         String build = torchBuild;
         if (build.equals(TorchBuilds.AUTO)) {
-            build = TorchBuilds.recommend(mac, TorchBuilds.detectDriverCuda(), TorchBuilds.pinnedTorch(torchLines),
+            build = TorchBuilds.recommend(mac, TorchBuilds.detectDriverCuda(), TorchBuilds.pinnedTorch(torchLines, pythonInterpreter == null ? pythonVersion : null),
                     TorchBuilds::published);
         } else if (mac && !build.equals(TorchBuilds.CPU)) {
             throw new IllegalStateException("torch(\"" + build + "\") has no macOS wheels; use default or cpu");
