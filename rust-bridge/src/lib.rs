@@ -1,7 +1,8 @@
-use jni::JNIEnv;
-use jni::JavaVM;
-use jni::objects::{JByteBuffer, JString, JObject};
-use jni::sys::{jint, jbyteArray, jlong};
+use jni::objects::{JByteBuffer, JObject, JString, JValue};
+use jni::refs::Weak;
+use jni::strings::JNIString;
+use jni::sys::{jbyteArray, jint, jlong};
+use jni::{jni_sig, jni_str, Env, EnvUnowned, JavaVM, Outcome};
 use std::fs::File;
 use std::io::{Read, Write, BufRead, BufReader, BufWriter};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -123,7 +124,7 @@ struct BridgeState {
     session_key: String,
     instance_id: String,
     java_vm: JavaVM,
-    bridge_obj: jni::objects::WeakRef,
+    bridge_obj: Weak<JObject<'static>>,
     model_path: String,
     confidence: f32,
     whisper_model_path: String,
@@ -133,37 +134,27 @@ struct BridgeState {
 }
 
 impl BridgeState {
+    // Only called from native methods, so the thread is already attached and this does not attach a new one (jni
+    // 0.22 has no daemon attachments, and a new non-daemon attachment could hold up JVM exit).
     fn log_to_java(&self, level: &str, msg: &str) {
-        let mut env = match self.java_vm.attach_current_thread_as_daemon() {
-            Ok(e) => e,
-            Err(_) => {
-                eprintln!("[Rust-Fallback] [{}] {}", level, msg);
-                return;
-            }
-        };
-
-        let status: jni::errors::Result<()> = (|| {
-            let Some(bridge) = self.bridge_obj.upgrade_local(&env)? else {
-                eprintln!("[Rust-Fallback] [{}] {}", level, msg);
-                return Ok(());
+        let logged = self.java_vm.attach_current_thread(|env| -> jni::errors::Result<bool> {
+            let Some(bridge) = self.bridge_obj.upgrade_local(env)? else {
+                return Ok(false);
             };
             let l_str = env.new_string(level)?;
             let m_str = env.new_string(msg)?;
             env.call_method(
                 &bridge,
-                "log",
-                "(Ljava/lang/String;Ljava/lang/String;)V",
-                &[jni::objects::JValue::Object(&l_str.into()), jni::objects::JValue::Object(&m_str.into())],
+                jni_str!("log"),
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
+                &[JValue::Object(&l_str), JValue::Object(&m_str)],
             )?;
-            Ok(())
-        })();
-
-        if status.is_err() {
-            if env.exception_check().unwrap_or(false) {
-                let _ = env.exception_describe();
-                let _ = env.exception_clear();
-            }
-            eprintln!("[Rust-Fallback] (Java Threw) [{}] {}", level, msg);
+            Ok(true)
+        });
+        match logged {
+            Ok(true) => {}
+            Ok(false) => eprintln!("[Rust-Fallback] [{}] {}", level, msg),
+            Err(_) => eprintln!("[Rust-Fallback] (Java Threw) [{}] {}", level, msg),
         }
     }
 
@@ -652,32 +643,43 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
     }
 }
 
-fn run_jni<'local, T, F>(env: &mut JNIEnv<'local>, default: T, f: F) -> T
+// Maps a Failure to its own exception class (TaskFailedException, WorkerTimeoutException, ...) rather than the
+// RuntimeException of jni's built-in error policies.
+fn run_jni<'local, T, F>(unowned: &mut EnvUnowned<'local>, default: T, f: F) -> T
 where
-    F: FnOnce(&mut JNIEnv<'local>) -> Result<T, Failure>,
+    F: FnOnce(&mut Env<'local>) -> Result<T, Failure>,
 {
-    let failure = match catch_unwind(AssertUnwindSafe(|| f(env))) {
-        Ok(Ok(value)) => return value,
-        Ok(Err(failure)) => failure,
-        Err(payload) => Failure::from(panic_message(payload)),
-    };
-    if !env.exception_check().unwrap_or(false) && env.throw_new(failure.class, &failure.message).is_err() {
-        let _ = env.exception_clear();
-        let _ = env.throw_new("java/lang/RuntimeException", failure.message);
+    let outcome = unowned.with_env_no_catch(|env| -> jni::errors::Result<T> {
+        let failure = match catch_unwind(AssertUnwindSafe(|| f(env))) {
+            Ok(Ok(value)) => return Ok(value),
+            Ok(Err(failure)) => failure,
+            Err(payload) => Failure::from(panic_message(payload)),
+        };
+        if !env.exception_check() {
+            // throw_new returns Err(JavaException) once the exception is pending, so check for one instead.
+            let _ = env.throw_new(JNIString::from(failure.class), JNIString::from(&failure.message));
+            if !env.exception_check() {
+                let _ = env.throw_new(jni_str!("java/lang/RuntimeException"), JNIString::from(&failure.message));
+            }
+        }
+        Err(jni::errors::Error::JavaException)
+    });
+    match outcome.into_outcome() {
+        Outcome::Ok(value) => value,
+        _ => default,
     }
-    default
 }
 
-fn get_state<'a>(env: &mut JNIEnv, obj: &JObject) -> Result<&'a BridgeState, Failure> {
-    let ptr = env.get_field(obj, "nativePtr", "J").map_err(jerr)?.j().map_err(jerr)?;
+fn get_state<'a>(env: &mut Env, obj: &JObject) -> Result<&'a BridgeState, Failure> {
+    let ptr = env.get_field(obj, jni_str!("nativePtr"), jni_sig!("J")).map_err(jerr)?.j().map_err(jerr)?;
     if ptr == 0 {
         return Err("JPyRustBridge is not initialized or already closed".into());
     }
     Ok(unsafe { &*(ptr as *const BridgeState) })
 }
 
-fn get_rust_string(env: &mut JNIEnv, s: &JString) -> Result<String, Failure> {
-    Ok(env.get_string(s).map_err(jerr)?.into())
+fn get_rust_string(env: &mut Env, s: &JString) -> Result<String, Failure> {
+    s.try_to_string(env).map_err(|e| jerr(e).into())
 }
 
 fn millis(value: jlong) -> Duration {
@@ -687,7 +689,7 @@ fn millis(value: jlong) -> Duration {
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     obj: JObject<'local>,
     work_dir: JString<'local>,
     _source_script_dir: JString<'local>,
@@ -705,19 +707,16 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
         let memory_key_str = get_rust_string(env, &memory_key)?;
         let whisper_model_str = get_rust_string(env, &whisper_model)?;
         let device_str = get_rust_string(env, &device)?;
-        let instance_id: JString = env
-            .get_field(&obj, "instanceId", "Ljava/lang/String;")
+        let instance_id = env
+            .get_field(&obj, jni_str!("instanceId"), jni_sig!("Ljava/lang/String;"))
             .map_err(jerr)?
             .l()
-            .map_err(jerr)?
-            .into();
+            .map_err(jerr)?;
+        let instance_id = JString::cast_local(env, instance_id).map_err(jerr)?;
         let instance_id_str = get_rust_string(env, &instance_id)?;
 
         let vm = env.get_java_vm().map_err(jerr)?;
-        let weak_obj = env
-            .new_weak_ref(&obj)
-            .map_err(jerr)?
-            .ok_or_else(|| Failure::from("JPyRustBridge object is null"))?;
+        let weak_obj = env.new_weak_ref(&obj).map_err(jerr)?;
 
         let state = Box::new(BridgeState {
             session: Mutex::new(Session::default()),
@@ -739,7 +738,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
         }
 
         let state_ptr = Box::into_raw(state) as jlong;
-        if let Err(e) = env.set_field(&obj, "nativePtr", "J", jni::objects::JValue::Long(state_ptr)) {
+        if let Err(e) = env.set_field(&obj, jni_str!("nativePtr"), jni_sig!("J"), JValue::Long(state_ptr)) {
             drop(unsafe { Box::from_raw(state_ptr as *mut BridgeState) });
             return Err(jerr(e).into());
         }
@@ -750,7 +749,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn Java_com_jpyrust_JPyRustBridge_executeTask<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     obj: JObject<'local>,
     _work_dir: JString<'local>,
     task_type: JString<'local>,
@@ -775,7 +774,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_executeTask<'local>(
 
 #[no_mangle]
 pub extern "system" fn Java_com_jpyrust_JPyRustBridge_streamStart<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     obj: JObject<'local>,
     task_type: JString<'local>,
     request_id: JString<'local>,
@@ -795,7 +794,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_streamStart<'local>(
 
 #[no_mangle]
 pub extern "system" fn Java_com_jpyrust_JPyRustBridge_streamNext<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     obj: JObject<'local>,
 ) -> jbyteArray {
     run_jni(&mut env, std::ptr::null_mut(), |env| {
@@ -809,7 +808,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_streamNext<'local>(
 
 #[no_mangle]
 pub extern "system" fn Java_com_jpyrust_JPyRustBridge_streamCancel<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     obj: JObject<'local>,
 ) {
     run_jni(&mut env, (), |env| {
@@ -818,7 +817,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_streamCancel<'local>(
     })
 }
 
-fn direct_buffer_slice<'a>(env: &mut JNIEnv, input_data: &JByteBuffer, input_length: jint) -> Result<&'a [u8], Failure> {
+fn direct_buffer_slice<'a>(env: &mut Env, input_data: &JByteBuffer, input_length: jint) -> Result<&'a [u8], Failure> {
     let capacity = env
         .get_direct_buffer_capacity(input_data)
         .map_err(|e| format!("Input must be a direct ByteBuffer ({})", e))?;
@@ -835,16 +834,16 @@ fn direct_buffer_slice<'a>(env: &mut JNIEnv, input_data: &JByteBuffer, input_len
 
 #[no_mangle]
 pub extern "system" fn Java_com_jpyrust_JPyRustBridge_closeNative<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     obj: JObject<'local>,
 ) {
     run_jni(&mut env, (), |env| {
-        let state_ptr_value = env.get_field(&obj, "nativePtr", "J").map_err(jerr)?.j().map_err(jerr)?;
+        let state_ptr_value = env.get_field(&obj, jni_str!("nativePtr"), jni_sig!("J")).map_err(jerr)?.j().map_err(jerr)?;
         if state_ptr_value == 0 {
             return Ok(());
         }
 
-        env.set_field(&obj, "nativePtr", "J", jni::objects::JValue::Long(0)).map_err(jerr)?;
+        env.set_field(&obj, jni_str!("nativePtr"), jni_sig!("J"), JValue::Long(0)).map_err(jerr)?;
         drop(unsafe { Box::from_raw(state_ptr_value as *mut BridgeState) });
         Ok(())
     })
@@ -852,7 +851,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_closeNative<'local>(
 
 #[no_mangle]
 pub extern "system" fn Java_com_jpyrust_JPyRustBridge_closeNativePtr<'local>(
-    _env: JNIEnv<'local>,
+    _env: EnvUnowned<'local>,
     _class: jni::objects::JClass<'local>,
     state_ptr: jlong,
 ) {
