@@ -32,7 +32,7 @@ dependencies {
     compileOnly("io.opentelemetry:opentelemetry-api:1.68.0")
     testImplementation("io.opentelemetry:opentelemetry-sdk:1.68.0")
     testImplementation("io.opentelemetry:opentelemetry-sdk-testing:1.68.0")
-    testImplementation(platform("org.junit:junit-bom:5.9.1"))
+    testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
 }
 
