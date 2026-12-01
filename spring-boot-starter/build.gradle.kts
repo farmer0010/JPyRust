@@ -31,7 +31,7 @@ java {
     }
 }
 
-val springBoot = "org.springframework.boot:spring-boot-dependencies:3.2.1"
+val springBoot = "org.springframework.boot:spring-boot-dependencies:4.2.0"
 val springBoot4 = "org.springframework.boot:spring-boot-dependencies:4.2.0"
 
 dependencies {
