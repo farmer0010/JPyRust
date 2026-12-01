@@ -320,7 +320,7 @@ CUDA·MPS 메모리 부족은 `GpuOutOfMemoryException`으로 오고, 메모리�
 <summary><strong>🔧 1. UnsatisfiedLinkError / DLL을 찾을 수 없음</strong></summary>
 
 * **원인:** Java가 네이티브 라이브러리(`dll`/`dylib`/`so`)를 찾지 못하는 경우입니다.
-* **해결:** 라이브러리는 JAR 안에 번들되어 있고 자동으로 임시 파일로 추출됩니다 — `jpyrust.dll`(Windows), `jpyrust.dylib`(macOS), `jpyrust.so`(Linux). 네이티브는 JAR 안의 `natives/<os>-<arch>/`에 있습니다(`windows-x86_64`, `linux-x86_64`, `linux-aarch64`, `darwin-aarch64`, `darwin-x86_64`). JitPack 빌드에는 레포에 커밋된 세 개(`windows-x86_64`, `linux-x86_64`, `darwin-aarch64`)만 들어 있고, GitHub Release에 첨부되는 JAR에는 다섯 개가 모두 들어 있습니다. 로드에 실패하면 오류 메시지에 찾아본 경로가 그대로 나옵니다.
+* **해결:** 라이브러리는 JAR 안에 번들되어 있고 자동으로 임시 파일로 추출됩니다 — `jpyrust.dll`(Windows), `jpyrust.dylib`(macOS), `jpyrust.so`(Linux). 네이티브는 JAR 안의 `natives/<os>-<arch>/`에 있습니다(`windows-x86_64`, `linux-x86_64`, `linux-aarch64`, `linux-x86_64-musl`, `linux-aarch64-musl`, `darwin-aarch64`, `darwin-x86_64`). Alpine 같은 musl 기반 Linux는 자동으로 감지해 `-musl` 빌드를 씁니다. JitPack 빌드에는 레포에 커밋된 세 개(`windows-x86_64`, `linux-x86_64`, `darwin-aarch64`)만 들어 있고, GitHub Release에 첨부되는 JAR과 Maven Central 아티팩트에는 일곱 개가 모두 들어 있습니다. 로드에 실패하면 오류 메시지에 찾아본 경로가 그대로 나옵니다.
 </details>
 
 <details>
@@ -333,7 +333,7 @@ CUDA·MPS 메모리 부족은 `GpuOutOfMemoryException`으로 오고, 메모리�
 <details>
 <summary><strong>🐍 3. Python 의존성 문제</strong></summary>
 
-* **모든 OS:** 첫 `initialize()` 때 OS와 아키텍처(Windows x86_64, macOS와 glibc Linux의 x86_64/aarch64)에 맞는 python-build-standalone의 포터블 CPython을 내려받아, 라이브러리에 들어 있는 SHA-256 해시로 검증하고 `~/.jpyrust/cache`에 풉니다. 그다음 `~/.jpyrust/<instanceId>/venv`에 전용 venv를 만들고 `requirements.txt`와 켠 extra를 설치합니다. 미리 설치할 것은 없지만(`tar`만 있으면 되는데, Windows 10 이상·macOS·주요 Linux에는 기본으로 있습니다) 첫 실행에는 GitHub와 PyPI에 접속할 수 있어야 합니다(다운로드는 `https.proxyHost`, pip은 `HTTPS_PROXY`를 따름). venv는 인스턴스 디렉터리당 한 번만 만들며(`.installed` 마커로 추적), 새로 설치하려면 해당 디렉터리를 지우면 됩니다. 다운로드 실패·체크섬 불일치·pip 오류가 나면 `initialize()`가 예외를 던집니다. Alpine(musl)은 지원하지 않으니 `python(...)`을 쓰세요.
+* **모든 OS:** 첫 `initialize()` 때 OS와 아키텍처(Windows x86_64, macOS와 Linux(glibc 또는 musl)의 x86_64/aarch64)에 맞는 python-build-standalone의 포터블 CPython을 내려받아, 라이브러리에 들어 있는 SHA-256 해시로 검증하고 `~/.jpyrust/cache`에 풉니다. 그다음 `~/.jpyrust/<instanceId>/venv`에 전용 venv를 만들고 `requirements.txt`와 켠 extra를 설치합니다. 미리 설치할 것은 없지만(`tar`만 있으면 되는데, Windows 10 이상·macOS·주요 Linux에는 기본으로 있습니다) 첫 실행에는 GitHub와 PyPI에 접속할 수 있어야 합니다(다운로드는 `https.proxyHost`, pip은 `HTTPS_PROXY`를 따름). venv는 인스턴스 디렉터리당 한 번만 만들며(`.installed` 마커로 추적), 새로 설치하려면 해당 디렉터리를 지우면 됩니다. 다운로드 실패·체크섬 불일치·pip 오류가 나면 `initialize()`가 예외를 던집니다. Alpine(musl)에서는 musl용 빌드를 내려받고, pip은 `musllinux` wheel을 설치합니다.
 * **Python 버전:** `pythonVersion("3.13")`으로 CPython 3.11(기본), 3.12, 3.13, 3.14 중 하나를 고릅니다. 바꾸면 다음 `initialize()` 때 인스턴스의 venv를 다시 만듭니다. 기본 의존성은 3.11~3.12에서 `numpy` 1.26.4, 3.13 이상에서 2.3.5로 고정돼 있습니다. 내장 extras는 3.11~3.12에서 torch 2.2와 그에 맞는 패키지로, 3.13~3.14에서 torch 2.14와 최신 패키지(`ultralytics` 8.4, `openai-whisper` 20250625, `pandas` 3)로 고정돼 있습니다.
 * 내장 작업이 `requires extras(...)` 오류를 내면 `extras(...)`로 해당 extra를 켜세요.
 * **오프라인 / 사내망:** `python(Path.of("/usr/bin/python3.11"))`을 지정하면 내려받는 대신 이미 있는 인터프리터로 venv를 만듭니다(`python -m venv --system-site-packages`). 모든 OS에서 동작합니다. 그 인터프리터에 이미 설치된 패키지는 그대로 쓰므로, pip은 빠진 것만 내려받습니다. 사내 패키지 저장소는 표준 `PIP_INDEX_URL` / `PIP_TRUSTED_HOST` 환경 변수나 `pip.conf`로 지정하면 pip 자식 프로세스가 그대로 이어받습니다. 인터프리터는 인스턴스 디렉터리를 처음 구성할 때 정해지므로, 바꾸려면 새 디렉터리를 쓰세요.

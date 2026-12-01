@@ -51,32 +51,61 @@ jobs:
             lib: libjpyrust.dylib
             out: jpyrust.dylib
             test: false
+          - platform: linux-x86_64-musl
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            lib: libjpyrust.so
+            out: jpyrust.so
+            musl: true
+          - platform: linux-aarch64-musl
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            lib: libjpyrust.so
+            out: jpyrust.so
+            musl: true
 
     steps:
     - uses: actions/checkout@v7
 
     - name: Set up Rust
+      if: ${{ !matrix.musl }}
       uses: dtolnay/rust-toolchain@stable
       with:
         targets: ${{ matrix.target }}
         components: clippy
 
     - name: Build
+      if: ${{ !matrix.musl }}
       working-directory: ./rust-bridge
       shell: bash
       run: cargo build --release --target ${{ matrix.target }}
 
     - name: Clippy
-      if: runner.os != 'Windows'
+      if: ${{ !matrix.musl && runner.os != 'Windows' }}
       working-directory: ./rust-bridge
       shell: bash
       run: cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings
 
     - name: Test
-      if: matrix.test
+      if: ${{ !matrix.musl && matrix.test }}
       working-directory: ./rust-bridge
       shell: bash
       run: cargo test --target ${{ matrix.target }}
+
+    # musl builds a static executable by default; -crt-static makes the cdylib link musl's libc dynamically, as a JVM
+    # on Alpine loads it. libgcc's unwinder is linked in statically, because plain Alpine images lack libgcc_s.
+    - name: Build, lint and test in Alpine
+      if: ${{ matrix.musl }}
+      shell: bash
+      run: |
+        docker run --rm -v "$PWD/rust-bridge:/src" -w /src rust:1-alpine sh -c '
+          set -e
+          apk add --no-cache musl-dev > /dev/null
+          rustup component add clippy
+          export RUSTFLAGS="-C target-feature=-crt-static -L native=$(dirname "$(gcc -print-libgcc-file-name)") -l static=gcc_eh"
+          cargo build --release --target ${{ matrix.target }}
+          cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings
+          cargo test --target ${{ matrix.target }}'
 
     - name: Stage native
       shell: bash
@@ -119,6 +148,34 @@ jobs:
       env:
         JPYRUST_PROVISION_TEST: "true"
       run: ./gradlew :java-api:test :spring-boot-starter:test :spring-boot-starter:boot4Test :demo-web:compileJava :examples:quickstart:compileJava :examples:spring-boot:compileJava :examples:llm-chat:compileJava :benchmarks:jmhClasses --console=plain
+
+  java-test-alpine:
+    name: Java tests (Alpine ${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-latest
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Use natives built by this run
+      uses: actions/download-artifact@v8
+      with:
+        pattern: native-*
+        merge-multiple: true
+        path: java-api/src/main/resources/natives
+
+    - name: Test java-api with a real Python worker on Alpine
+      shell: bash
+      run: |
+        docker run --rm -v "$PWD:/work" -w /work -e JPYRUST_PROVISION_TEST=true alpine:3.22 sh -c \
+          "apk add --no-cache openjdk17-jdk bash > /dev/null && ./gradlew :java-api:test --console=plain --no-daemon"
 
   windows-provision:
     name: Windows Python provisioning
@@ -224,7 +281,8 @@ jobs:
       run: |
         jar=java-api/build/libs/java-api-${{ steps.version.outputs.value }}.jar
         unzip -l "$jar" | grep 'natives/'
-        for f in linux-x86_64/jpyrust.so linux-aarch64/jpyrust.so windows-x86_64/jpyrust.dll darwin-aarch64/jpyrust.dylib darwin-x86_64/jpyrust.dylib; do
+        for f in linux-x86_64/jpyrust.so linux-aarch64/jpyrust.so linux-x86_64-musl/jpyrust.so linux-aarch64-musl/jpyrust.so \
+                 windows-x86_64/jpyrust.dll darwin-aarch64/jpyrust.dylib darwin-x86_64/jpyrust.dylib; do
           unzip -l "$jar" | grep -q "natives/$f" || { echo "missing natives/$f"; exit 1; }
         done
         mkdir -p dist && cp "$jar" "dist/jpyrust-${{ steps.version.outputs.value }}.jar"
@@ -237,7 +295,7 @@ jobs:
 
   release:
     name: Create Release
-    needs: [package, java-test, windows-provision, python-test]
+    needs: [package, java-test, java-test-alpine, windows-provision, python-test]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:

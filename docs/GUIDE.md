@@ -24,7 +24,7 @@ A hands-on guide to installing, initializing, and calling JPyRust from a Java ap
 | :--- | :--- |
 | Java | 17+ |
 | Platform | Windows, macOS, or Linux (x86_64) |
-| Python | Nothing. JPyRust downloads a checksum-verified portable CPython (python-build-standalone, 3.11 by default, 3.12–3.14 with `pythonVersion(...)`) on first run and builds an isolated venv from it, on Windows, macOS and Linux. Alpine (musl) needs `python(...)`. |
+| Python | Nothing. JPyRust downloads a checksum-verified portable CPython (python-build-standalone, 3.11 by default, 3.12–3.14 with `pythonVersion(...)`) on first run and builds an isolated venv from it, on Windows, macOS and Linux. Alpine (musl) is covered too. |
 | Docker | Works on glibc images; the first run downloads Python into the container. |
 
 ## Installation

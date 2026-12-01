@@ -1,6 +1,7 @@
 # 변경 이력
 
 * **Unreleased**
+    * **기능:** x86_64·aarch64의 Alpine 등 musl 기반 Linux를 지원합니다. JAR에 `linux-x86_64-musl`, `linux-aarch64-musl` 네이티브가 들어가고 `/lib/ld-musl-*.so.1`이 있으면 이를 고르며, `initialize()`는 python-build-standalone의 musl용 CPython을 내려받습니다. 그래서 `alpine` 이미지에서도 추가 설정 없이 같은 코드가 돕니다. CI는 두 네이티브를 `rust:alpine`에서 빌드하고 `alpine:3.22`에서 실제 워커로 Java 테스트를 돌립니다.
     * **기능:** 내장 extras(`vision`, `audio`, `ml`, `llm`)가 Python 3.13과 3.14에서도 설치됩니다. torch 2.14.1과 각 패키지의 최신 버전을 쓰고, 3.11~3.12는 기존 torch 2.2 고정을 유지합니다. `torch("auto")`는 쓰는 Python 버전에 맞는 torch 고정 버전을 읽고 `cu129`, `cu130`, `cu132` 빌드도 알기 때문에, 3.13 이상에서 CUDA 12.6~12.9 드라이버는 `cu126`을 받습니다.
     * **기능:** OpenTelemetry 트레이싱. 클래스패스에 `opentelemetry-api`가 있으면(선택 사항이며 JPyRust가 의존하지 않음) `call`, `callAsync`, `callStream`이 client span을 만들고 W3C `traceparent`를 워커로 보냅니다. 워커에 `opentelemetry` 패키지가 있으면 작업을 그 아래 server span에서 실행하므로, Java와 Python의 span이 trace 하나로 이어집니다. Spring Boot처럼 전역으로 등록하지 않는 인스턴스는 `JPyRustTracing.use(openTelemetry)`로 지정합니다.
     * **기능:** `bridge.proxy(MyTasks.class)`(그리고 `JPyRustTemplate.proxy(...)`)가 Java 인터페이스를 작업으로 구현합니다. 메서드는 이름이 같은 작업이나 `@Task("NAME")`의 작업에 대응하고, `byte[]`·`String`·`NDArray` 입력과 선택적 `args`를 받으며, `void`·`byte[]`·`String`·`NDArray`·숫자·`boolean` 또는 그것들의 `CompletableFuture`·`Stream`을 돌려줍니다. 지원하지 않는 시그니처는 프록시를 만들 때 거부합니다.

@@ -30,7 +30,7 @@ public class NativeLoader {
             }
 
             String filename = libName + extension;
-            String platformDir = osDir + "-" + normalizeArch(System.getProperty("os.arch"));
+            String platformDir = platformDir(osDir);
 
             String[] resourcePaths = {
                     "/natives/" + platformDir + "/" + filename,
@@ -88,6 +88,20 @@ public class NativeLoader {
 
         } catch (Throwable e) {
             throw new RuntimeException("Failed to load native library: " + libName, e);
+        }
+    }
+
+    // Alpine and other musl-based Linux distributions cannot load a glibc library, so they get their own build.
+    static String platformDir(String osDir) {
+        String dir = osDir + "-" + normalizeArch(System.getProperty("os.arch"));
+        return osDir.equals("linux") && isMusl() ? dir + "-musl" : dir;
+    }
+
+    static boolean isMusl() {
+        try (DirectoryStream<Path> loaders = Files.newDirectoryStream(Paths.get("/lib"), "ld-musl-*.so.1")) {
+            return loaders.iterator().hasNext();
+        } catch (IOException | RuntimeException e) {
+            return false;
         }
     }
 
