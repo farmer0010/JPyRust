@@ -272,8 +272,8 @@ The override applies to every bridge in the JVM. `torchBuild()` returns the buil
 The JPyRust JAR is runnable. Download `jpyrust-<version>.jar` from Maven Central or a GitHub Release.
 
 ```bash
-java -jar jpyrust-2.2.0.jar doctor
-java -jar jpyrust-2.2.0.jar setup --instance detector --torch auto --extras vision --python-version 3.11
+java -jar jpyrust-2.3.0.jar doctor
+java -jar jpyrust-2.3.0.jar setup --instance detector --torch auto --extras vision --python-version 3.11
 ```
 
 | Command | Does |
