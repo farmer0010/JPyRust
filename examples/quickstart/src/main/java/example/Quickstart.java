@@ -2,6 +2,7 @@ package example;
 
 import com.jpyrust.JPyRustBridge;
 import com.jpyrust.NDArray;
+import com.jpyrust.Task;
 import com.jpyrust.TaskFailedException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -10,6 +11,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.IntStream;
 
 public class Quickstart {
+
+    interface Stats {
+        @Task("SMOOTH")
+        NDArray smooth(NDArray series, String window);
+    }
 
     public static void main(String[] args) throws Exception {
         try (JPyRustBridge python = new JPyRustBridge("quickstart")
@@ -27,6 +33,9 @@ public class Quickstart {
 
             NDArray smoothed = python.call("SMOOTH", series, "50");
             System.out.printf("SMOOTH %s, first value %.4f%n", smoothed, smoothed.toDoubleArray()[0]);
+
+            Stats stats = python.proxy(Stats.class);
+            System.out.println("PROXY  Stats.smooth -> " + stats.smooth(series, "50"));
 
             long started = System.nanoTime();
             List<CompletableFuture<byte[]>> calls = IntStream.range(0, 8)

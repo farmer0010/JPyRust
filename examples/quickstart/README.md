@@ -12,3 +12,14 @@ The first run downloads Python and installs numpy into `~/.jpyrust/quickstart`; 
 - `python/tasks/stats.py` registers four tasks with `@task`; `STATS` and `SMOOTH` receive a `numpy.ndarray`.
 - `python/requirements.txt` is the worker environment.
 - `src/main/java/example/Quickstart.java` configures the bridge and calls the tasks.
+
+## Native image
+
+With GraalVM (`GRAALVM_HOME` set), the same program builds into a native executable:
+
+```bash
+./gradlew :examples:quickstart:nativeCompile
+cd examples/quickstart && ./build/native/nativeCompile/quickstart
+```
+
+JPyRust's own metadata comes with its JAR. The application registers the interface it passes to `proxy(...)`: see `src/main/resources/META-INF/native-image/example/quickstart/`.

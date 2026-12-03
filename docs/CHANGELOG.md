@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Feature:** GraalVM native image. The JAR carries native-image metadata for its natives, Python worker files and the JNI calls from the Rust bridge, so applications build with `native-image` without extra flags. Interfaces passed to `proxy(...)` are registered by the application. CI builds `examples/quickstart` as a native executable with GraalVM for JDK 21 and 25 and runs it with a real Python worker.
+
 * **v2.3.0**
     * **Feature:** Alpine and other musl-based Linux on x86_64 and aarch64. The JAR carries `linux-x86_64-musl` and `linux-aarch64-musl` natives, picked when `/lib/ld-musl-*.so.1` exists, and `initialize()` downloads the python-build-standalone musl CPython, so the same code runs in `alpine` images with no extra setup. CI builds both natives in `rust:alpine` and runs the Java tests with a real worker in `alpine:3.22`.
     * **Feature:** The built-in extras (`vision`, `audio`, `ml`, `llm`) install on Python 3.13 and 3.14, with torch 2.14.1 and current releases of their packages; 3.11–3.12 keep their torch 2.2 pins. `torch("auto")` reads the torch pin for the Python version in use and knows the `cu129`, `cu130` and `cu132` builds, so on 3.13+ a CUDA 12.6–12.9 driver gets `cu126`.

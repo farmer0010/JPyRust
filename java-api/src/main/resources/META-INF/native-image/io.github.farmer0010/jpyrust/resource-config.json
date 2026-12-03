@@ -1,0 +1,11 @@
+{
+  "resources": {
+    "includes": [
+      { "pattern": "\\Qai_worker.py\\E" },
+      { "pattern": "\\Qjpyrust.py\\E" },
+      { "pattern": "\\Qrequirements.txt\\E" },
+      { "pattern": "extras/[^/]+\\.(py|txt)" },
+      { "pattern": "natives/[^/]+/jpyrust\\.(dylib|so|dll)" }
+    ]
+  }
+}

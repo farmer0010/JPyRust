@@ -267,6 +267,22 @@ JPYRUST_TORCH=cpu java -jar app.jar                                         # CP
 
 The override applies to every bridge in the JVM. `torchBuild()` returns the build that was installed, after `auto` is resolved.
 
+## GraalVM native image
+
+The JAR carries native-image metadata under `META-INF/native-image/io.github.farmer0010/jpyrust/`, so an application using JPyRust builds with `native-image` (or the GraalVM Gradle and Maven plugins) without extra flags: the bundled natives, the Python worker files and the JNI calls from the Rust bridge into Java are registered. The native executable still downloads CPython and runs Python workers as separate processes, as on the JVM.
+
+Interfaces passed to `proxy(...)` belong to the application, so register each one for a dynamic proxy and for reflection, for example in `src/main/resources/META-INF/native-image/<group>/<artifact>/`:
+
+```json
+// proxy-config.json
+[ { "interfaces": ["com.example.TextModel"] } ]
+
+// reflect-config.json
+[ { "name": "com.example.TextModel", "queryAllPublicMethods": true } ]
+```
+
+`examples/quickstart` builds with `./gradlew :examples:quickstart:nativeCompile`, and CI builds and runs it with GraalVM for JDK 21 and 25.
+
 ## Command line
 
 The JPyRust JAR is runnable. Download `jpyrust-<version>.jar` from Maven Central or a GitHub Release.

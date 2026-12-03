@@ -1,0 +1,36 @@
+[
+  {
+    "name": "com.jpyrust.JPyRustBridge",
+    "fields": [
+      { "name": "nativePtr" },
+      { "name": "instanceId" }
+    ],
+    "methods": [
+      { "name": "log", "parameterTypes": ["java.lang.String", "java.lang.String"] }
+    ]
+  },
+  {
+    "name": "com.jpyrust.JPyRustException",
+    "methods": [{ "name": "<init>", "parameterTypes": ["java.lang.String"] }]
+  },
+  {
+    "name": "com.jpyrust.TaskFailedException",
+    "methods": [{ "name": "<init>", "parameterTypes": ["java.lang.String"] }]
+  },
+  {
+    "name": "com.jpyrust.WorkerTimeoutException",
+    "methods": [{ "name": "<init>", "parameterTypes": ["java.lang.String"] }]
+  },
+  {
+    "name": "com.jpyrust.WorkerCrashedException",
+    "methods": [{ "name": "<init>", "parameterTypes": ["java.lang.String"] }]
+  },
+  {
+    "name": "com.jpyrust.GpuOutOfMemoryException",
+    "methods": [{ "name": "<init>", "parameterTypes": ["java.lang.String"] }]
+  },
+  {
+    "name": "java.lang.RuntimeException",
+    "methods": [{ "name": "<init>", "parameterTypes": ["java.lang.String"] }]
+  }
+]
