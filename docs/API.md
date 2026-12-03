@@ -269,19 +269,20 @@ The override applies to every bridge in the JVM. `torchBuild()` returns the buil
 
 ## GraalVM native image
 
-The JAR carries native-image metadata under `META-INF/native-image/io.github.farmer0010/jpyrust/`, so an application using JPyRust builds with `native-image` (or the GraalVM Gradle and Maven plugins) without extra flags: the bundled natives, the Python worker files and the JNI calls from the Rust bridge into Java are registered. The native executable still downloads CPython and runs Python workers as separate processes, as on the JVM.
+The JAR carries native-image metadata (`META-INF/native-image/io.github.farmer0010/jpyrust/reachability-metadata.json`), so an application using JPyRust builds with GraalVM 25's `native-image` (or the GraalVM Gradle and Maven plugins) without extra flags: the bundled natives, the Python worker files and the JNI calls from the Rust bridge into Java are registered. The native executable still downloads CPython and runs Python workers as separate processes, as on the JVM.
 
-Interfaces passed to `proxy(...)` belong to the application, so register each one for a dynamic proxy and for reflection, for example in `src/main/resources/META-INF/native-image/<group>/<artifact>/`:
+Interfaces passed to `proxy(...)` belong to the application, so register each one for reflection and as a dynamic proxy, for example in `src/main/resources/META-INF/native-image/<group>/<artifact>/reachability-metadata.json`:
 
 ```json
-// proxy-config.json
-[ { "interfaces": ["com.example.TextModel"] } ]
-
-// reflect-config.json
-[ { "name": "com.example.TextModel", "queryAllPublicMethods": true } ]
+{
+  "reflection": [
+    { "type": "com.example.TextModel" },
+    { "type": { "proxy": ["com.example.TextModel"] } }
+  ]
+}
 ```
 
-`examples/quickstart` builds with `./gradlew :examples:quickstart:nativeCompile`, and CI builds and runs it with GraalVM for JDK 21 and 25.
+`examples/quickstart` builds with `./gradlew :examples:quickstart:nativeCompile`, and CI builds and runs it on Linux and macOS.
 
 ## Command line
 

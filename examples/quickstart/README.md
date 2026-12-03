@@ -15,7 +15,7 @@ The first run downloads Python and installs numpy into `~/.jpyrust/quickstart`; 
 
 ## Native image
 
-With GraalVM (`GRAALVM_HOME` set), the same program builds into a native executable:
+With GraalVM 25 (`GRAALVM_HOME` set), the same program builds into a native executable:
 
 ```bash
 ./gradlew :examples:quickstart:nativeCompile

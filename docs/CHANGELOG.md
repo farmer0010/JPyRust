@@ -1,7 +1,7 @@
 # Changelog
 
 * **Unreleased**
-    * **Feature:** GraalVM native image. The JAR carries native-image metadata for its natives, Python worker files and the JNI calls from the Rust bridge, so applications build with `native-image` without extra flags. Interfaces passed to `proxy(...)` are registered by the application. CI builds `examples/quickstart` as a native executable with GraalVM for JDK 21 and 25 and runs it with a real Python worker.
+    * **Feature:** GraalVM native image. The JAR carries native-image metadata for its natives, Python worker files and the JNI calls from the Rust bridge, so applications build with GraalVM 25's `native-image` without extra flags. Interfaces passed to `proxy(...)` are registered by the application. CI builds `examples/quickstart` as a native executable with GraalVM 25 on Linux and macOS and runs it with a real Python worker.
 
 * **v2.3.0**
     * **Feature:** Alpine and other musl-based Linux on x86_64 and aarch64. The JAR carries `linux-x86_64-musl` and `linux-aarch64-musl` natives, picked when `/lib/ld-musl-*.so.1` exists, and `initialize()` downloads the python-build-standalone musl CPython, so the same code runs in `alpine` images with no extra setup. CI builds both natives in `rust:alpine` and runs the Java tests with a real worker in `alpine:3.22`.
