@@ -8,6 +8,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
+@SuppressWarnings("removal")
 public class JPyRustCliTest {
 
     private final ByteArrayOutputStream out = new ByteArrayOutputStream();
