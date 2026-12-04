@@ -24,3 +24,9 @@ application {
 tasks.named<JavaExec>("run") {
     workingDir = projectDir
 }
+
+graalvmNative {
+    metadataRepository {
+        enabled.set(false)
+    }
+}

@@ -160,6 +160,7 @@ jobs:
         include:
           - { os: ubuntu-latest, graalvm: '25' }
           - { os: macos-latest, graalvm: '25' }
+          - { os: ubuntu-latest, graalvm: '23' }
     steps:
     - uses: actions/checkout@v7
 
@@ -200,16 +201,22 @@ jobs:
       run: ./build/native/nativeCompile/native-smoke
 
     - name: Record JNI access with the native-image agent
+      if: matrix.graalvm == '25'
       working-directory: examples/native-smoke
       env:
         JAVA_OPTS: -agentlib:native-image-agent=config-output-dir=build/agent
       run: JAVA_HOME="$GRAALVM_HOME" ./build/install/native-smoke/bin/native-smoke
 
-    - name: Compare recorded JNI access with the bundled metadata
+    - name: Write the JNI access the native-image feature registers
+      if: matrix.graalvm == '25'
+      run: ./gradlew :java-api:test --tests com.jpyrust.NativeImageFeatureTest --console=plain
+
+    - name: Compare recorded JNI access with the native-image feature
+      if: matrix.graalvm == '25'
       run: >
         python3 .github/scripts/check-jni-metadata.py
         examples/native-smoke/build/agent/reachability-metadata.json
-        java-api/src/main/resources/META-INF/native-image/io.github.farmer0010/jpyrust/reachability-metadata.json
+        java-api/build/native-image-feature/reachability-metadata.json
 
   java-test-alpine:
     name: Java tests (Alpine ${{ matrix.arch }})

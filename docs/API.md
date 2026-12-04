@@ -270,9 +270,19 @@ The override applies to every bridge in the JVM. `torchBuild()` returns the buil
 
 ## GraalVM native image
 
-The JAR carries native-image metadata (`META-INF/native-image/io.github.farmer0010/jpyrust/reachability-metadata.json`), so an application using JPyRust builds with GraalVM 25's `native-image` (or the GraalVM Gradle and Maven plugins) without extra flags: the bundled natives, the Python worker files and the JNI calls from the Rust bridge into Java are registered. The native executable still downloads CPython and runs Python workers as separate processes, as on the JVM.
+The JAR carries native-image metadata (`META-INF/native-image/io.github.farmer0010/jpyrust/`), so an application using JPyRust builds with GraalVM's `native-image` (or the GraalVM Gradle and Maven plugins) without extra flags: the bundled natives and the Python worker files are registered as resources, and a build-time feature registers the JNI calls from the Rust bridge into Java. The native executable still downloads CPython and runs Python workers as separate processes, as on the JVM.
 
-Interfaces passed to `proxy(...)` belong to the application, so register each one for reflection and as a dynamic proxy, for example in `src/main/resources/META-INF/native-image/<group>/<artifact>/reachability-metadata.json`:
+This needs GraalVM for JDK 23 or later. GraalVM for JDK 21 loads the feature but does not read `reachability-metadata.json`, so the natives and Python worker files are left out of the image and the executable fails at startup with `Native library not found in classpath`. The GraalVM Gradle plugin (`org.graalvm.buildtools.native` 1.1) refuses a GraalVM that is not the latest release of its line while its metadata repository is on; JPyRust needs nothing from that repository, so the examples turn it off:
+
+```kotlin
+graalvmNative {
+    metadataRepository {
+        enabled.set(false)
+    }
+}
+```
+
+The same feature registers interfaces passed to `proxy(...)` for reflection and as dynamic proxies when they are reachable in the application and have at least one `@Task` method. An interface whose methods all map to tasks by name, without `@Task`, is not found, so register it yourself, for example in `src/main/resources/META-INF/native-image/<group>/<artifact>/reachability-metadata.json`:
 
 ```json
 {
@@ -283,7 +293,7 @@ Interfaces passed to `proxy(...)` belong to the application, so register each on
 }
 ```
 
-`examples/quickstart` builds with `./gradlew :examples:quickstart:nativeCompile`, and CI builds and runs it on Linux and macOS.
+`examples/quickstart` builds with `./gradlew :examples:quickstart:nativeCompile`, and CI builds and runs it with GraalVM 25 on Linux and macOS and with GraalVM 23 on Linux.
 
 ## Command line
 

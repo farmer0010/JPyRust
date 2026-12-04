@@ -45,5 +45,5 @@ def main(recorded_path, committed_path):
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        sys.exit("usage: check-jni-metadata.py <agent reachability-metadata.json> <committed reachability-metadata.json>")
+        sys.exit("usage: check-jni-metadata.py <agent reachability-metadata.json> <registered reachability-metadata.json>")
     sys.exit(main(sys.argv[1], sys.argv[2]))

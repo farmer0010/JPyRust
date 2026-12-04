@@ -31,6 +31,8 @@ repositories {
 
 dependencies {
     compileOnly("io.opentelemetry:opentelemetry-api:1.68.0")
+    compileOnly("org.graalvm.sdk:nativeimage:25.0.2")
+    testImplementation("org.graalvm.sdk:nativeimage:25.0.2")
     testImplementation("io.opentelemetry:opentelemetry-sdk:1.68.0")
     testImplementation("io.opentelemetry:opentelemetry-sdk-testing:1.68.0")
     testImplementation(platform("org.junit:junit-bom:6.1.3"))

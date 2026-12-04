@@ -15,11 +15,11 @@ The first run downloads Python and installs numpy into `~/.jpyrust/quickstart`; 
 
 ## Native image
 
-With GraalVM 25 (`GRAALVM_HOME` set), the same program builds into a native executable:
+With GraalVM 23 or later (`GRAALVM_HOME` set), the same program builds into a native executable:
 
 ```bash
 ./gradlew :examples:quickstart:nativeCompile
 cd examples/quickstart && ./build/native/nativeCompile/quickstart
 ```
 
-JPyRust's own metadata comes with its JAR. The application registers the interface it passes to `proxy(...)`: see `src/main/resources/META-INF/native-image/example/quickstart/`.
+JPyRust's own metadata comes with its JAR, and its build-time feature registers `Stats` for `proxy(...)` because it has a `@Task` method, so the example has no native-image configuration of its own.

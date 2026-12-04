@@ -1,6 +1,0 @@
-{
-  "reflection": [
-    { "type": "example.Quickstart$Stats" },
-    { "type": { "proxy": ["example.Quickstart$Stats"] } }
-  ]
-}
