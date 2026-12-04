@@ -205,11 +205,14 @@ jobs:
         JAVA_OPTS: -agentlib:native-image-agent=config-output-dir=build/agent
       run: JAVA_HOME="$GRAALVM_HOME" ./build/install/native-smoke/bin/native-smoke
 
-    - name: Compare recorded JNI access with the bundled metadata
+    - name: Write the JNI access the native-image feature registers
+      run: ./gradlew :java-api:test --tests com.jpyrust.NativeImageFeatureTest --console=plain
+
+    - name: Compare recorded JNI access with the native-image feature
       run: >
         python3 .github/scripts/check-jni-metadata.py
         examples/native-smoke/build/agent/reachability-metadata.json
-        java-api/src/main/resources/META-INF/native-image/io.github.farmer0010/jpyrust/reachability-metadata.json
+        java-api/build/native-image-feature/reachability-metadata.json
 
   java-test-alpine:
     name: Java tests (Alpine ${{ matrix.arch }})
