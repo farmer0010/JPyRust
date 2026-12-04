@@ -1,6 +1,6 @@
 # 변경 이력
 
-* **Unreleased**
+* **v2.4.0**
     * **기능:** GraalVM native image를 지원합니다. JAR에 네이티브, Python 워커 파일, Rust 브리지가 JNI로 부르는 Java 멤버에 대한 native-image 메타데이터가 들어 있어, 별도 옵션 없이 GraalVM 25의 `native-image`로 빌드됩니다. `proxy(...)`에 넘기는 인터페이스는 애플리케이션이 등록합니다. CI는 `examples/quickstart`를 Linux와 macOS에서 GraalVM 25로 네이티브 실행 파일로 빌드해 실제 Python 워커로 실행합니다.
 
 * **v2.3.0**
