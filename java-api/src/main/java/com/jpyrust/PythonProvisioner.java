@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
+@SuppressWarnings("removal")
 final class PythonProvisioner {
 
     static final String STANDALONE_RELEASE = "20261110";
