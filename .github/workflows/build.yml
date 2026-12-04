@@ -142,6 +142,7 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '17'
+        cache: 'gradle'
 
     - name: Test java-api with a real Python worker and compile demo-web
       shell: bash
@@ -182,6 +183,7 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '17'
+        cache: 'gradle'
 
     - name: Build the quickstart as a native image
       run: ./gradlew :examples:quickstart:nativeCompile --console=plain
@@ -240,6 +242,7 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '17'
+        cache: 'gradle'
 
     - name: Set up Python for the custom interpreter test
       id: py
@@ -296,6 +299,7 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '17'
+        cache: 'gradle'
 
     - name: Check Cargo and Gradle versions match
       shell: bash
