@@ -1,0 +1,73 @@
+package example;
+
+import com.jpyrust.GpuOutOfMemoryException;
+import com.jpyrust.JPyRustBridge;
+import com.jpyrust.TaskFailedException;
+import com.jpyrust.WorkerCrashedException;
+import com.jpyrust.WorkerTimeoutException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Iterator;
+import java.util.List;
+import java.util.stream.Stream;
+
+public class NativeSmoke {
+
+    public static void main(String[] args) {
+        JPyRustBridge python = new JPyRustBridge("native-smoke")
+                .requirements(Path.of("python/requirements.txt"))
+                .moduleDir(Path.of("python/tasks"))
+                .timeouts(Duration.ofMinutes(10), Duration.ofSeconds(3));
+        try {
+            python.initialize();
+
+            check("CALL", "hello".equals(python.call("ECHO", "hello")), "ECHO returned the input");
+
+            try (Stream<String> stream = python.callStream("COUNT", "5")) {
+                List<String> values = stream.toList();
+                check("STREAM", values.equals(List.of("0", "1", "2", "3", "4")), "read " + values);
+            }
+
+            try (Stream<String> stream = python.callStream("COUNT", "1000")) {
+                Iterator<String> it = stream.iterator();
+                check("CANCEL", "0".equals(it.next()) && "1".equals(it.next()), "closed after two of 1000 values");
+            }
+            check("REUSE", "after cancel".equals(python.call("ECHO", "after cancel")), "worker free after the cancelled stream");
+
+            String message = expect(TaskFailedException.class, () -> python.call("FAIL", ""));
+            check("FAIL", message.contains("ValueError: bad input"), message);
+
+            String before = python.call("PID", "");
+            message = expect(WorkerTimeoutException.class, () -> python.call("SLEEP", "30"));
+            check("TIMEOUT", !before.equals(python.call("PID", "")), message + "; worker restarted");
+
+            message = expect(WorkerCrashedException.class, () -> python.call("CRASH", ""));
+            check("CRASH", "after crash".equals(python.call("ECHO", "after crash")), message + "; worker restarted");
+
+            message = expect(GpuOutOfMemoryException.class, () -> python.call("GPU_OOM", ""));
+            check("GPU_OOM", message.contains("CUDA out of memory"), message);
+        } finally {
+            python.close();
+        }
+        System.out.println("CLOSE    ok");
+    }
+
+    private static void check(String step, boolean ok, String detail) {
+        System.out.printf("%-8s %s%n", step, detail);
+        if (!ok) {
+            throw new IllegalStateException(step + " failed: " + detail);
+        }
+    }
+
+    private static String expect(Class<? extends RuntimeException> type, Runnable call) {
+        try {
+            call.run();
+        } catch (RuntimeException e) {
+            if (e.getClass() == type) {
+                return e.getClass().getSimpleName() + ": " + e.getMessage();
+            }
+            throw new IllegalStateException("expected " + type.getSimpleName() + " but got " + e, e);
+        }
+        throw new IllegalStateException("expected " + type.getSimpleName() + " but the call succeeded");
+    }
+}

@@ -190,6 +190,25 @@ jobs:
       working-directory: examples/quickstart
       run: ./build/native/nativeCompile/quickstart
 
+    - name: Build the native smoke test
+      run: ./gradlew :examples:native-smoke:nativeCompile :examples:native-smoke:installDist --console=plain
+
+    - name: Run the native smoke test
+      working-directory: examples/native-smoke
+      run: ./build/native/nativeCompile/native-smoke
+
+    - name: Record JNI access with the native-image agent
+      working-directory: examples/native-smoke
+      env:
+        JAVA_OPTS: -agentlib:native-image-agent=config-output-dir=build/agent
+      run: JAVA_HOME="$GRAALVM_HOME" ./build/install/native-smoke/bin/native-smoke
+
+    - name: Compare recorded JNI access with the bundled metadata
+      run: >
+        python3 .github/scripts/check-jni-metadata.py
+        examples/native-smoke/build/agent/reachability-metadata.json
+        java-api/src/main/resources/META-INF/native-image/io.github.farmer0010/jpyrust/reachability-metadata.json
+
   java-test-alpine:
     name: Java tests (Alpine ${{ matrix.arch }})
     needs: build
