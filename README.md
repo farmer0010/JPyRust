@@ -20,7 +20,9 @@
 </p>
 
 <div align="center">
-  <a href="docs/README_KR.md">🇰🇷 한국어 버전 (Korean Version)</a> · <a href="docs/GUIDE.md">📚 User Guide</a> · <a href="docs/ARCHITECTURE.md">🏗️ Architecture</a> · <a href="docs/API.md">📖 API</a> · <a href="docs/BENCHMARKS.md">⚡ Benchmarks</a> · <a href="docs/COMPATIBILITY.md">🧭 Compatibility</a> · <a href="docs/CONTRIBUTING.md">🤝 Contributing</a>
+
+[🇰🇷 한국어 버전 (Korean Version)](docs/README_KR.md) · [📚 User Guide](docs/GUIDE.md) · [🏗️ Architecture](docs/ARCHITECTURE.md) · [📖 API](docs/API.md) · [⚡ Benchmarks](docs/BENCHMARKS.md) · [🧭 Compatibility](docs/COMPATIBILITY.md) · [🤝 Contributing](docs/CONTRIBUTING.md)
+
 </div>
 
 ---
