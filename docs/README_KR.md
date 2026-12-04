@@ -139,8 +139,8 @@ float32 값 1,000,000개 배열을 numpy로 처리해 돌려받는 데 `NDArray`
 
 ```kotlin
 dependencies {
-    implementation("io.github.farmer0010:jpyrust:2.4.0")
-    // Spring Boot: implementation("io.github.farmer0010:jpyrust-spring-boot-starter:2.4.0")
+    implementation("io.github.farmer0010:jpyrust:2.5.0")
+    // Spring Boot: implementation("io.github.farmer0010:jpyrust-spring-boot-starter:2.5.0")
 }
 ```
 
@@ -304,7 +304,7 @@ new JPyRustBridge("detector")
 ```
 
 ```bash
-java -jar jpyrust-2.4.0.jar doctor                       # 이 머신의 환경과 추천 설정
+java -jar jpyrust-2.5.0.jar doctor                       # 이 머신의 환경과 추천 설정
 java -Djpyrust.torch=cpu -jar app.jar                    # 코드 수정 없이 실행할 때 덮어쓰기
 ```
 
