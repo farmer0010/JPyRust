@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 const INITIAL_SHM_SIZE: usize = 1024 * 1024;
 const MAX_SHM_SIZE: usize = 256 * 1024 * 1024;
 const INPUT_SHM_UNAVAILABLE: &str = "Input SHMEM read failed";
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 
 const BASE_EXCEPTION: &str = "com/jpyrust/JPyRustException";
 const TASK_FAILED: &str = "com/jpyrust/TaskFailedException";
@@ -63,11 +64,32 @@ impl DaemonError {
 
 struct PythonDaemon {
     child: Child,
-    stdin: BufWriter<ChildStdin>,
+    stdin: Option<BufWriter<ChildStdin>>,
     lines: Receiver<String>,
 }
 
 impl PythonDaemon {
+    fn send(&mut self, line: &str) -> std::io::Result<()> {
+        let stdin = self.stdin.as_mut().ok_or(std::io::ErrorKind::BrokenPipe)?;
+        stdin.write_all(line.as_bytes())?;
+        stdin.flush()
+    }
+
+    // Closing stdin lets the worker leave its loop and exit normally, so Python releases what it holds (a SIGKILL
+    // leaves multiprocessing semaphores behind and resource_tracker warns about them). Drop kills it if it is
+    // still running after `grace`.
+    fn shut_down(mut self, grace: Duration) -> Option<std::process::ExitStatus> {
+        self.stdin = None;
+        let deadline = Instant::now() + grace;
+        while Instant::now() < deadline {
+            if let Ok(Some(status)) = self.child.try_wait() {
+                return Some(status);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        None
+    }
+
     fn wait_for_line<F: Fn(&str) -> bool>(&self, timeout: Duration, accept: F) -> Result<String, DaemonError> {
         let deadline = Instant::now() + timeout;
         loop {
@@ -131,6 +153,15 @@ struct BridgeState {
     startup_timeout: Duration,
     task_timeout: Duration,
     device: String,
+}
+
+// Closing the bridge lets the worker exit on its own; restarts after a timeout or crash still kill it right away.
+impl Drop for BridgeState {
+    fn drop(&mut self) {
+        if let Some(daemon) = self.lock_session().daemon.take() {
+            daemon.shut_down(SHUTDOWN_GRACE);
+        }
+    }
 }
 
 impl BridgeState {
@@ -239,7 +270,7 @@ impl BridgeState {
 
         let daemon = PythonDaemon {
             child,
-            stdin: BufWriter::new(stdin),
+            stdin: Some(BufWriter::new(stdin)),
             lines: rx,
         };
 
@@ -274,11 +305,7 @@ impl BridgeState {
 
     fn write_line(&self, session: &mut Session, line: &str) -> Result<(), DaemonError> {
         let daemon = session.daemon.as_mut().ok_or_else(|| DaemonError::Broken("Python daemon is not running".to_string()))?;
-        let written = daemon
-            .stdin
-            .write_all(line.as_bytes())
-            .and_then(|_| daemon.stdin.flush())
-            .map_err(|e| DaemonError::Broken(e.to_string()));
+        let written = daemon.send(line).map_err(|e| DaemonError::Broken(e.to_string()));
         if written.is_err() {
             session.daemon = None;
         }
@@ -445,8 +472,7 @@ impl BridgeState {
         timeout: Duration,
     ) -> Result<String, DaemonError> {
         let command = format!("EXECUTE {} {} {}\n", task_type, request_id, metadata);
-        daemon.stdin.write_all(command.as_bytes()).map_err(|e| DaemonError::Broken(e.to_string()))?;
-        daemon.stdin.flush().map_err(|e| DaemonError::Broken(e.to_string()))?;
+        daemon.send(&command).map_err(|e| DaemonError::Broken(e.to_string()))?;
 
         let response = daemon
             .wait_for_line(timeout, |line| line.starts_with("DONE") || line.starts_with("ERROR"))
@@ -1042,7 +1068,7 @@ mod tests {
                 }
             }
         });
-        PythonDaemon { child, stdin: BufWriter::new(stdin), lines: rx }
+        PythonDaemon { child, stdin: Some(BufWriter::new(stdin)), lines: rx }
     }
 
     #[cfg(unix)]
@@ -1139,5 +1165,22 @@ mod tests {
             Ok(line) => assert_eq!(line, "DONE 42"),
             _ => panic!("expected DONE"),
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shut_down_lets_the_daemon_exit_on_end_of_input() {
+        let daemon = spawn_fake_daemon("cat > /dev/null; exit 7");
+        let status = daemon.shut_down(Duration::from_secs(5)).expect("daemon should exit on its own");
+        assert_eq!(status.code(), Some(7));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shut_down_gives_up_on_a_daemon_that_ignores_end_of_input() {
+        let daemon = spawn_fake_daemon("sleep 30");
+        let started = Instant::now();
+        assert!(daemon.shut_down(Duration::from_millis(200)).is_none());
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

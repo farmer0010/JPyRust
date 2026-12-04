@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Fix:** `close()` lets each Python worker exit on its own (stdin is closed, then the worker is killed only if it is still running after 3 seconds) instead of killing it at once. Python now releases what it holds, so the `resource_tracker: There appear to be 1 leaked semaphore objects` warning no longer appears after a worker used `multiprocessing` locks, as `tqdm` does while a model downloads. Restarts after a timeout, crash or GPU out-of-memory still kill the worker right away.
+
 * **v2.4.0**
     * **Feature:** GraalVM native image. The JAR carries native-image metadata for its natives, Python worker files and the JNI calls from the Rust bridge, so applications build with GraalVM 25's `native-image` without extra flags. Interfaces passed to `proxy(...)` are registered by the application. CI builds `examples/quickstart` as a native executable with GraalVM 25 on Linux and macOS and runs it with a real Python worker.
 
