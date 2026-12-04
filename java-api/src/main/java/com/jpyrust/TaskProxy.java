@@ -15,6 +15,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
+@Deprecated(since = "2.5.0", forRemoval = true)
 public final class TaskProxy {
 
     public interface Calls {

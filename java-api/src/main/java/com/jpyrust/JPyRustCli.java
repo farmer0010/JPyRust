@@ -11,6 +11,8 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+@Deprecated(since = "2.5.0", forRemoval = true)
+@SuppressWarnings("removal")
 public final class JPyRustCli {
 
     private static final String USAGE = String.join("\n",
