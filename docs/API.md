@@ -131,6 +131,7 @@ double score = model.score("a good day");
 * Return types are `void`, `byte[]`, `String`, `NDArray`, or `int`, `long`, `double`, `boolean` (and their boxed types), parsed from the text the task returns: a Python number or `bool` is sent as JSON, so `return 0.93` and `return True` work. `CompletableFuture<...>` of those runs through `callAsync`, `Stream<String>` or `Stream<byte[]>` through `callStream`.
 * Unsupported signatures throw `IllegalArgumentException` from `proxy(...)`, naming the method, not on the first call. A result that does not parse throws `JPyRustException` naming the task. Task failures arrive as the usual exceptions, unwrapped.
 * Default methods run as written, so they can combine tasks. `JPyRustTemplate.proxy(...)` in the Spring starter does the same through the template, so each call is recorded in `jpyrust.calls`.
+* `TaskCalls.proxy(type, calls)` builds the same proxy over any `TaskCalls` (`call`, `callAsync` and `callStream` with `byte[]` input), for routing calls through your own wrapper such as retries or metrics. `JPyRustBridge` and `JPyRustTemplate` implement `TaskCalls`; `bridge.proxy(type)` is `TaskCalls.proxy(type, bridge)`.
 * JSON objects are not mapped to Java classes; return a `String` and parse it with the JSON library the application already uses.
 
 ## Arrays

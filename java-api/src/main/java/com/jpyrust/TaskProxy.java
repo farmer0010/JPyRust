@@ -15,10 +15,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
+/** @deprecated Use {@link TaskCalls#proxy(Class, TaskCalls)}; moves to {@code com.jpyrust.internal} in 3.0.0. */
 @Deprecated(since = "2.5.0", forRemoval = true)
 public final class TaskProxy {
 
-    public interface Calls {
+    public interface Calls extends TaskCalls {
         byte[] call(String task, byte[] input, String args);
 
         CompletableFuture<byte[]> callAsync(String task, byte[] input, String args);
@@ -38,6 +39,10 @@ public final class TaskProxy {
     }
 
     public static <T> T create(Class<T> type, Calls calls) {
+        return build(type, calls);
+    }
+
+    static <T> T build(Class<T> type, TaskCalls calls) {
         if (!type.isInterface()) {
             throw new IllegalArgumentException(type.getName() + " is not an interface");
         }
@@ -65,7 +70,7 @@ public final class TaskProxy {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, handler));
     }
 
-    private static Object invoke(Binding binding, Calls calls, Object[] args) {
+    private static Object invoke(Binding binding, TaskCalls calls, Object[] args) {
         byte[] input = binding.hasInput ? toBytes(args[0]) : new byte[0];
         String taskArgs = binding.hasArgs ? (String) args[1] : "";
         return switch (binding.mode) {
