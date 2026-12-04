@@ -571,3 +571,42 @@ def test_traceparent_is_taken_off_the_args(tmp_path, module_dir):
     finally:
         if proc.poll() is None:
             proc.kill()
+
+
+def fake_torch(monkeypatch, cuda_type=False):
+    import types
+    torch = types.ModuleType("torch")
+    torch.OutOfMemoryError = type("OutOfMemoryError", (RuntimeError,), {})
+    torch.cuda = types.SimpleNamespace(OutOfMemoryError=torch.OutOfMemoryError if not cuda_type
+                                       else type("OutOfMemoryError", (RuntimeError,), {}))
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    return torch
+
+
+def test_torch_out_of_memory_is_marked(worker, monkeypatch):
+    torch = fake_torch(monkeypatch)
+    line = worker.error_line(torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB"))
+    assert line == "ERROR GPU_OOM OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB"
+
+
+def test_torch_cuda_out_of_memory_is_marked_whatever_the_message(worker, monkeypatch):
+    torch = fake_torch(monkeypatch, cuda_type=True)
+    assert worker.error_line(torch.cuda.OutOfMemoryError("allocator gave up")).startswith("ERROR GPU_OOM ")
+
+
+def test_mps_out_of_memory_runtime_error_is_marked(worker, monkeypatch):
+    fake_torch(monkeypatch)
+    line = worker.error_line(RuntimeError("MPS backend out of memory (MPS allocated: 32.00 MB)"))
+    assert line.startswith("ERROR GPU_OOM RuntimeError: MPS backend out of memory")
+
+
+def test_other_errors_are_not_marked(worker, monkeypatch):
+    fake_torch(monkeypatch)
+    assert worker.error_line(MemoryError("out of memory")) == "ERROR MemoryError: out of memory"
+    assert worker.error_line(RuntimeError("CUDA error: device-side assert")) == "ERROR RuntimeError: CUDA error: device-side assert"
+
+
+def test_out_of_memory_named_class_without_torch_is_not_marked(worker, monkeypatch):
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    error = type("OutOfMemoryError", (RuntimeError,), {})("CUDA out of memory.")
+    assert worker.error_line(error) == "ERROR OutOfMemoryError: CUDA out of memory."

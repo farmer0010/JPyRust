@@ -164,8 +164,19 @@ def to_output_parts(result):
         return encode_array(result)
     return [json.dumps(result, ensure_ascii=False).encode("utf-8")]
 
+def is_gpu_out_of_memory(e):
+    torch = sys.modules.get("torch")
+    if torch is not None:
+        types = tuple(t for t in (getattr(torch, "OutOfMemoryError", None),
+                                  getattr(getattr(torch, "cuda", None), "OutOfMemoryError", None))
+                      if isinstance(t, type))
+        if types and isinstance(e, types):
+            return True
+    return "MPS backend out of memory" in str(e)
+
 def error_line(e):
-    return "ERROR " + " ".join(f"{type(e).__name__}: {e}".split())
+    marker = "GPU_OOM " if is_gpu_out_of_memory(e) else ""
+    return "ERROR " + marker + " ".join(f"{type(e).__name__}: {e}".split())
 
 def is_stream(result):
     return isinstance(result, collections.abc.Iterator)
