@@ -317,6 +317,16 @@ jobs:
     - name: Build JAR
       run: ./gradlew :java-api:jar -Pversion=${{ steps.version.outputs.value }} --console=plain
 
+    - name: Check public API compatibility
+      run: ./gradlew apiCompat -Pversion=${{ steps.version.outputs.value }} --console=plain
+
+    - name: Upload API compatibility report
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: api-compat-report
+        path: '*/build/reports/japicmp/'
+
     - name: Verify bundled natives
       shell: bash
       run: |
