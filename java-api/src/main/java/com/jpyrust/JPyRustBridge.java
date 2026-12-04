@@ -39,6 +39,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
+@SuppressWarnings("removal")
 public class JPyRustBridge implements AutoCloseable {
 
     private static final String STANDALONE_RELEASE = "20261110";

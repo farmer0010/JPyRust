@@ -1,6 +1,7 @@
 # Changelog
 
 * **Unreleased**
+    * **Deprecated:** `NativeLoader`, `JPyRustCli`, `TaskProxy` and the empty `JPyRust` class are internal and deprecated for removal; in 3.0.0 they move to `com.jpyrust.internal` (or, for `JPyRust`, go away). In 3.0.0 Python 3.11–3.12 also move to the 3.13+ pins (torch 2.14, `numpy` 2.3, `pandas` 3). See [Planned for 3.0.0](COMPATIBILITY.md#planned-for-300).
     * **Fix:** `close()` lets each Python worker exit on its own (stdin is closed, then the worker is killed only if it is still running after 3 seconds) instead of killing it at once. Python now releases what it holds, so the `resource_tracker: There appear to be 1 leaked semaphore objects` warning no longer appears after a worker used `multiprocessing` locks, as `tqdm` does while a model downloads. Restarts after a timeout, crash or GPU out-of-memory still kill the worker right away.
 
 * **v2.4.0**

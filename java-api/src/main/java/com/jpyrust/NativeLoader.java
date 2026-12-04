@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 
+@Deprecated(since = "2.5.0", forRemoval = true)
 public class NativeLoader {
 
     private static final System.Logger LOGGER = System.getLogger("com.jpyrust");

@@ -40,3 +40,34 @@ The wire protocol between the native library and `ai_worker.py`, the layout of `
 | Bug fixes, dependency pins, performance | Patch |
 
 Every release lists behavior changes first in [CHANGELOG.md](CHANGELOG.md). Deprecated API keeps working for at least one minor release before removal in the next major.
+
+## Planned for 3.0.0
+
+3.0.0 has no date yet. These changes break compatibility, so they wait for it; 2.x only announces them.
+
+### One set of pins for every Python version
+
+The core requirements and the built-in extras pin `numpy` 1.26.4, torch 2.2 and older packages on Python 3.11–3.12, and `numpy` 2.3.5, torch 2.14.1 and current releases on 3.13+. In 3.0.0 every Python version uses the 3.13+ pins. Each of them publishes wheels (or is pure Python) for CPython 3.11 and 3.12 on macOS arm64, Linux x86_64/aarch64 and Windows x86_64.
+
+On 3.11–3.12 this moves task code from `numpy` 1 to 2, torch 2.2 to 2.14 and `pandas` 2 to 3, so check your tasks against those releases first. The requirements hash changes, so each instance reinstalls on its first `initialize()` after the upgrade.
+
+### Internal classes leave `com.jpyrust`
+
+These public classes are internal and are deprecated for removal from 2.5.0. In 3.0.0 they move to `com.jpyrust.internal`, and a `module-info.java` exports only `com.jpyrust`.
+
+| Class | Used by | Plan |
+| --- | --- | --- |
+| `NativeLoader` | `JPyRustBridge`, `JPyRustCli` | Moves to `com.jpyrust.internal` |
+| `JPyRustCli` | the JAR's `Main-Class` (`java -jar jpyrust.jar doctor`) | Moves; the manifest follows, so the commands do not change |
+| `JPyRust` | nothing (empty class) | Removed |
+| `TaskProxy` | `JPyRustBridge.proxy`, and `JPyRustTemplate.proxy` in the Spring Boot starter | See below |
+
+`JPyRustBridge`, `NDArray`, `Task`, `Batcher`, `JPyRustTracing` and the exception classes stay. `JPyRustBridge` and the exception classes cannot move anyway: the Rust bridge reaches them by name over JNI.
+
+The starter's `JPyRustTemplate.proxy(type)` calls `TaskProxy.create(type, calls)` with a `TaskProxy.Calls` that routes `call`, `callAsync` and `callStream` through the template, so proxied calls get its Micrometer timers. Two ways to keep that working:
+
+1. Move `TaskProxy` to `com.jpyrust.internal` and export the package only to the starter (`exports com.jpyrust.internal to <starter module>`). Nothing new is public, but the starter needs a module name, and on the class path, where most applications run, the class stays reachable.
+2. Keep a small public entry point for it in `com.jpyrust`: the `Calls` interface and a `proxy(Class<T>, Calls)` factory. The starter uses only public API, and other integrations can build proxies over their own call routing, at the cost of two public types to keep stable.
+
+The baseline of the API compatibility check moves to 3.0.0 with the release.
+

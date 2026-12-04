@@ -93,6 +93,7 @@ public class JPyRustTemplate {
                 .map(chunk -> new String(chunk, StandardCharsets.UTF_8));
     }
 
+    @SuppressWarnings("removal")
     public <T> T proxy(Class<T> type) {
         return TaskProxy.create(type, new TaskProxy.Calls() {
             @Override
