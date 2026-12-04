@@ -289,8 +289,8 @@ Interfaces passed to `proxy(...)` belong to the application, so register each on
 The JPyRust JAR is runnable. Download `jpyrust-<version>.jar` from Maven Central or a GitHub Release.
 
 ```bash
-java -jar jpyrust-2.3.0.jar doctor
-java -jar jpyrust-2.3.0.jar setup --instance detector --torch auto --extras vision --python-version 3.11
+java -jar jpyrust-2.4.0.jar doctor
+java -jar jpyrust-2.4.0.jar setup --instance detector --torch auto --extras vision --python-version 3.11
 ```
 
 | Command | Does |

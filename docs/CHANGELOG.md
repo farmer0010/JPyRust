@@ -1,6 +1,6 @@
 # Changelog
 
-* **Unreleased**
+* **v2.4.0**
     * **Feature:** GraalVM native image. The JAR carries native-image metadata for its natives, Python worker files and the JNI calls from the Rust bridge, so applications build with GraalVM 25's `native-image` without extra flags. Interfaces passed to `proxy(...)` are registered by the application. CI builds `examples/quickstart` as a native executable with GraalVM 25 on Linux and macOS and runs it with a real Python worker.
 
 * **v2.3.0**
