@@ -77,7 +77,7 @@ try (Stream<String> tokens = bridge.callStream("TOKENS", "Once upon a time")) {
 * A stream holds one worker until it ends or is closed. **Always close it** (try-with-resources): closing early tells Python to stop, which runs the generator's `finally` blocks. A stream read to the end returns its worker by itself. A stream dropped without closing is cancelled when it is garbage-collected, with a warning, so the worker eventually comes back, but only as soon as the garbage collector runs.
 * `task-timeout` applies to each value, not to the whole stream. An exception raised in the generator surfaces from `hasNext()`/`next()` as `TaskFailedException`; a timeout or crash as `WorkerTimeoutException` / `WorkerCrashedException`.
 * Yielded values follow the `call` rules: `bytes`, `str`, `numpy.ndarray` (map with `NDArray::fromNpy`) or JSON. A task that returns instead of yielding gives a stream of one element. Calling a generator task with `call` throws `TaskFailedException`.
-* `JPyRustTemplate.callStream` records one `jpyrust.calls` timer per stream, when it is closed. In Spring MVC, return a `StreamingResponseBody` that writes each element as a Server-Sent Event (see `examples/spring-boot`).
+* `JPyRustTemplate.callStream` records one `jpyrust.calls` timer per stream, when it is closed. In Spring MVC, send each element as a Server-Sent Event with a `ResponseBodyEmitter` or `SseEmitter` (see `examples/spring-boot`). Do not use `StreamingResponseBody`: Spring Framework 7 ignores its `flush()`, so the whole stream would arrive at once.
 
 ## Tracing (OpenTelemetry)
 
