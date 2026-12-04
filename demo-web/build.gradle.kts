@@ -32,12 +32,12 @@ tasks.withType<Test> {
     useJUnitPlatform()
 }
 
-// 👇 이 코드가 반드시 있어야 합니다!
+// bootRun이 rust-bridge/target/release에서 빌드한 네이티브를 쓰게 함
 tasks.withType<org.springframework.boot.gradle.tasks.run.BootRun> {
     systemProperty("java.library.path", file("../rust-bridge/target/release").absolutePath)
 }
 
-// 👇 Native DLL을 bootJar에 직접 포함
+// Native DLL을 bootJar에 직접 포함
 tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
     // natives 폴더 포함
     from(project(":java-api").file("src/main/resources/natives")) {

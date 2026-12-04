@@ -1,0 +1,77 @@
+name: Refresh committed natives
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+jobs:
+  refresh:
+    name: Replace committed natives with main CI builds
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: main
+
+    - name: Find the latest successful main build
+      id: run
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        out=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --event push \
+          --status success --limit 1 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
+        id=${out%% *}
+        sha=${out##* }
+        [[ -n "$id" ]] || { echo "no successful Build Rust Bridge run on main"; exit 1; }
+        echo "id=$id" >> "$GITHUB_OUTPUT"
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
+        echo "short=${sha:0:7}" >> "$GITHUB_OUTPUT"
+
+    - name: Download natives
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        for platform in darwin-aarch64 linux-x86_64 windows-x86_64; do
+          gh run download "${{ steps.run.outputs.id }}" --repo "$GITHUB_REPOSITORY" \
+            -n "native-$platform" -D "$RUNNER_TEMP/natives"
+        done
+        cp -R "$RUNNER_TEMP/natives/." java-api/src/main/resources/natives/
+        ls -la java-api/src/main/resources/natives/*
+
+    - name: Check the new natives
+      run: .github/scripts/check-native-symbols.sh
+
+    - name: Open a pull request
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        RUN_ID: ${{ steps.run.outputs.id }}
+        RUN_SHA: ${{ steps.run.outputs.sha }}
+        BRANCH: chore/refresh-natives-${{ steps.run.outputs.short }}
+      run: |
+        if git diff --quiet -- java-api/src/main/resources/natives; then
+          echo "Committed natives already match run $RUN_ID"
+          exit 0
+        fi
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git checkout -b "$BRANCH"
+        git add java-api/src/main/resources/natives
+        git commit -m "chore: 커밋된 네이티브를 main CI 빌드로 교체" \
+          -m "Build Rust Bridge run $RUN_ID ($RUN_SHA)의 native-darwin-aarch64, native-linux-x86_64, native-windows-x86_64 아티팩트로 교체."
+        git push origin "$BRANCH"
+        body=$(printf '%s\n' \
+          "## Summary" \
+          "커밋된 네이티브 3종(darwin-aarch64, linux-x86_64, windows-x86_64)을 main의 Build Rust Bridge run [$RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID) (\`$RUN_SHA\`) 산출물로 교체합니다." \
+          "" \
+          "## Changes" \
+          "- \`java-api/src/main/resources/natives/\` 3개 파일" \
+          "" \
+          "## Testing" \
+          "- \`.github/scripts/check-native-symbols.sh\` 통과" \
+          "- 이 PR은 GITHUB_TOKEN으로 만들어져 CI가 자동으로 돌지 않습니다. 닫았다 다시 열면 CI가 돕니다.")
+        gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+          --title "chore: 커밋된 네이티브를 main CI 빌드로 교체 (run $RUN_ID)" --body "$body"

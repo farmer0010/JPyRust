@@ -142,6 +142,7 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '17'
+        cache: 'gradle'
 
     - name: Test java-api with a real Python worker and compile demo-web
       shell: bash
@@ -182,6 +183,7 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '17'
+        cache: 'gradle'
 
     - name: Build the quickstart as a native image
       run: ./gradlew :examples:quickstart:nativeCompile --console=plain
@@ -240,6 +242,7 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '17'
+        cache: 'gradle'
 
     - name: Set up Python for the custom interpreter test
       id: py
@@ -259,6 +262,15 @@ jobs:
       with:
         name: windows-provision-report
         path: java-api/build/reports/tests/
+
+  committed-natives:
+    name: Committed natives export every native method
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Check JNI symbols
+      run: .github/scripts/check-native-symbols.sh
 
   python-test:
     name: Python tests
@@ -296,6 +308,7 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '17'
+        cache: 'gradle'
 
     - name: Check Cargo and Gradle versions match
       shell: bash
@@ -316,6 +329,16 @@ jobs:
 
     - name: Build JAR
       run: ./gradlew :java-api:jar -Pversion=${{ steps.version.outputs.value }} --console=plain
+
+    - name: Check public API compatibility
+      run: ./gradlew apiCompat -Pversion=${{ steps.version.outputs.value }} --console=plain
+
+    - name: Upload API compatibility report
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: api-compat-report
+        path: '*/build/reports/japicmp/'
 
     - name: Verify bundled natives
       shell: bash

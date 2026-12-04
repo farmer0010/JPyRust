@@ -2,6 +2,7 @@ plugins {
     `java-library`
     `maven-publish`
     signing
+    id("me.champeau.gradle.japicmp") version "0.4.6"
 }
 
 apply(from = rootProject.file("gradle/publishing.gradle.kts"))
@@ -84,4 +85,39 @@ tasks.named<Jar>("jar") {
             "Implementation-Version" to project.version.toString(),
         )
     }
+}
+
+fun apiCompatExcludes(kind: String): List<String> =
+    rootProject.file("gradle/api-compat-excludes.properties").readLines()
+        .map { it.trim() }
+        .filter { it.startsWith("$kind=") }
+        .flatMap { it.substringAfter("=").split(",") }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+val apiBaselineVersion = providers.gradleProperty("apiBaseline").get()
+
+val apiBaseline = configurations.create("apiBaseline") {
+    isTransitive = false
+}
+
+dependencies {
+    apiBaseline("io.github.farmer0010:jpyrust:$apiBaselineVersion")
+}
+
+tasks.register<me.champeau.gradle.japicmp.JapicmpTask>("apiCompat") {
+    group = "verification"
+    description = "Fails if the public API is not binary compatible with jpyrust $apiBaselineVersion"
+    oldClasspath.from(apiBaseline, configurations.compileClasspath)
+    newClasspath.from(tasks.named("jar"), configurations.compileClasspath)
+    oldArchives.from(apiBaseline)
+    newArchives.from(tasks.named("jar"))
+    accessModifier.set("protected")
+    onlyBinaryIncompatibleModified.set(true)
+    failOnModification.set(true)
+    txtOutputFile.set(layout.buildDirectory.file("reports/japicmp/apiCompat.txt"))
+    htmlOutputFile.set(layout.buildDirectory.file("reports/japicmp/apiCompat.html"))
+    classExcludes.set(apiCompatExcludes("classes"))
+    methodExcludes.set(apiCompatExcludes("methods"))
+    fieldExcludes.set(apiCompatExcludes("fields"))
 }
