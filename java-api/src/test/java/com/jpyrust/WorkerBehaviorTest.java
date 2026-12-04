@@ -32,7 +32,9 @@ public class WorkerBehaviorTest {
     private static final String TASKS = String.join("\n",
             "import faulthandler",
             "import os",
+            "import sys",
             "import time",
+            "import types",
             "from jpyrust import task",
             "",
             "",
@@ -79,13 +81,12 @@ public class WorkerBehaviorTest {
             "    raise ValueError(\"broken stream\")",
             "",
             "",
-            "class OutOfMemoryError(RuntimeError):",
-            "    pass",
-            "",
-            "",
             "@task(\"GPU_OOM\")",
             "def gpu_oom(data, args):",
-            "    raise OutOfMemoryError(\"CUDA out of memory. Tried to allocate 2.00 GiB\")",
+            "    torch = types.ModuleType(\"torch\")",
+            "    torch.OutOfMemoryError = type(\"OutOfMemoryError\", (RuntimeError,), {})",
+            "    sys.modules[\"torch\"] = torch",
+            "    raise torch.OutOfMemoryError(\"CUDA out of memory. Tried to allocate 2.00 GiB\")",
             "",
             "",
             "@task(\"SLOW_STREAM\")",
@@ -227,6 +228,7 @@ public class WorkerBehaviorTest {
             String before = single.call("PID", "");
             GpuOutOfMemoryException error = assertThrows(GpuOutOfMemoryException.class, () -> single.call("GPU_OOM", ""));
             assertTrue(error.getMessage().contains("CUDA out of memory"), error.getMessage());
+            assertTrue(error.getMessage().startsWith("ERROR OutOfMemoryError: "), error.getMessage());
             assertNotEquals(before, single.call("PID", ""));
         }
     }
