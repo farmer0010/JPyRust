@@ -1,0 +1,340 @@
+package com.jpyrust;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.ProxySelector;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.BiConsumer;
+
+final class PythonProvisioner {
+
+    static final String STANDALONE_RELEASE = "20261110";
+    static final Map<String, String> STANDALONE_PYTHON = Map.of(
+            "3.11", "3.11.18",
+            "3.12", "3.12.16",
+            "3.13", "3.13.18",
+            "3.14", "3.14.10");
+    static final Map<String, String> STANDALONE_SHA256 = Map.ofEntries(
+            Map.entry("3.11.18-aarch64-apple-darwin", "73f1ed14486aa278d331e95f7d6d452f5cfb69d90b418e26e62fd4846d53557d"),
+            Map.entry("3.11.18-x86_64-apple-darwin", "9ff3ea8df9037e692939a3f2348f5fd760239ab8eb9d0d2d11d099457dda63a0"),
+            Map.entry("3.11.18-aarch64-unknown-linux-gnu", "623a370be4489d8c35c7a274be02f3007a030618cda29025780beb416c6c8861"),
+            Map.entry("3.11.18-x86_64-unknown-linux-gnu", "ac0b758b6ae4ba1cb87f7091eb6bb17c9a383a9bcdb5c18493cdd4f34e35ae8c"),
+            Map.entry("3.11.18-x86_64-unknown-linux-musl", "fa15a84daa4927a9fbe8b9fcc7f574c58003816b90ff8216f66f5d72007bf9b4"),
+            Map.entry("3.11.18-aarch64-unknown-linux-musl", "b5ea5fc21de3128965bc63a5f27601da666f87b3d07fbfc814222ae64521752b"),
+            Map.entry("3.11.18-x86_64-pc-windows-msvc", "5ca7e23bbcc8933a75f4ae9c3a5e5d1ffae5fd143aec9a9d77cf5124cc6e0eef"),
+            Map.entry("3.12.16-aarch64-apple-darwin", "e956e60bc9465d577ef8062059aa05cd3a2665b4b8678a2ed24e432368330b8f"),
+            Map.entry("3.12.16-x86_64-apple-darwin", "83f2922437e6d546d0fcdb8c11f150a8e52787e8d9ea8651b1974e20908eb1bc"),
+            Map.entry("3.12.16-aarch64-unknown-linux-gnu", "4792f81750282597fb2a3389fe18b945ed2ba6aad5e45ad406d122c58cb33081"),
+            Map.entry("3.12.16-x86_64-unknown-linux-gnu", "c2f87d4b4e8db3abddb0f116c6ccfc503d0cbdbb9ee8faacddad1b679ec12e99"),
+            Map.entry("3.12.16-x86_64-unknown-linux-musl", "4f38d67f42dd29535e49b0ccdd6bc25ac7748b2c4550de78d8879ea4076ee9b3"),
+            Map.entry("3.12.16-aarch64-unknown-linux-musl", "d92d39867d6f16d81876b683c088373e2a965407c2011ad9979ffb4859a8bdcb"),
+            Map.entry("3.12.16-x86_64-pc-windows-msvc", "e23fe5b16926de1d81661b1a97352e89fb167549c55a6825796ccd0f32ec7f1b"),
+            Map.entry("3.13.18-aarch64-apple-darwin", "1afd3983237c2a10277345f235be730e9cb49a123e0574ed252dbf3a841a24e4"),
+            Map.entry("3.13.18-x86_64-apple-darwin", "a46bcdeecd28ba253522b321dcb3806da1b0ff581479fc1d27e9613e3ac44764"),
+            Map.entry("3.13.18-aarch64-unknown-linux-gnu", "d25a65036d5e149db902fa52ad65878d0c00e9301360ec197832f99063087e9e"),
+            Map.entry("3.13.18-x86_64-unknown-linux-gnu", "50c774f6674740739f791c05a9177ed03e2fe02abebda9bca3512eb7309b37cc"),
+            Map.entry("3.13.18-x86_64-unknown-linux-musl", "5c917c146e2ece56111666fde1299b65d6cbfba42fc6e795038c0cc763f82174"),
+            Map.entry("3.13.18-aarch64-unknown-linux-musl", "cbda367ec9db42b7f9c2bd7c1418c7c640c5d39ecf1c22feebe2d1bee6efd0d9"),
+            Map.entry("3.13.18-x86_64-pc-windows-msvc", "7e93813bd362c6413f30788b248590e2f169df2d17dcac81aafbcc7a6eeb542c"),
+            Map.entry("3.14.10-aarch64-apple-darwin", "42031ed5f0d38777335252c8c77d64708c8010dd67c128246bdec25000672666"),
+            Map.entry("3.14.10-x86_64-apple-darwin", "f6c82fcf867b4aaadd373ac97699ad95fbb9c96f9ecf9b25775943aa5458b87f"),
+            Map.entry("3.14.10-aarch64-unknown-linux-gnu", "e59f83159984a55e719bb3805a0b2b5b281f645769222218084b78b92eedc07f"),
+            Map.entry("3.14.10-x86_64-unknown-linux-gnu", "3fe0d7c0538eb5d190c34582992d26230532551355cbd789fabc6591621cfc07"),
+            Map.entry("3.14.10-x86_64-unknown-linux-musl", "f62b3abda3feae720ace6a9180ef4ea761a62e60917247d6b622cf69caab239d"),
+            Map.entry("3.14.10-aarch64-unknown-linux-musl", "04059957a8a5d4fb858f26191cc6d193428de6f914ebfbe0591aee0bd29ff13f"),
+            Map.entry("3.14.10-x86_64-pc-windows-msvc", "b9bee0a6f590914a495a8305701951e543b4475bb620d11661b49052b990456b"));
+
+    private final Path requirementsFile;
+    private final Path pythonInterpreter;
+    private final String pythonVersion;
+    private final String torchBuild;
+    private final List<Path> moduleDirs;
+    private final List<String> extras;
+    private final String llmModel;
+    private final BiConsumer<String, String> logger;
+    private String resolvedTorch = TorchBuilds.DEFAULT;
+    private Path pythonExe;
+
+    PythonProvisioner(Path requirementsFile, Path pythonInterpreter, String pythonVersion, String torchBuild,
+            List<Path> moduleDirs, List<String> extras, String llmModel, BiConsumer<String, String> logger) {
+        this.requirementsFile = requirementsFile;
+        this.pythonInterpreter = pythonInterpreter;
+        this.pythonVersion = pythonVersion;
+        this.torchBuild = torchBuild;
+        this.moduleDirs = List.copyOf(moduleDirs);
+        this.extras = List.copyOf(extras);
+        this.llmModel = llmModel;
+        this.logger = logger;
+    }
+
+    String resolvedTorch() {
+        return resolvedTorch;
+    }
+
+    Path pythonExe() {
+        return pythonExe;
+    }
+
+    private void log(String level, String msg) {
+        logger.accept(level, msg);
+    }
+
+    void setupEmbeddedPython(Path targetDir) throws Exception {
+        boolean isWindows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        NativeLoader.extractFile("/ai_worker.py", targetDir.resolve("ai_worker.py"));
+        NativeLoader.extractFile("/jpyrust.py", targetDir.resolve("jpyrust.py"));
+        Path requirements = targetDir.resolve("requirements.txt");
+        if (requirementsFile != null) {
+            Files.copy(requirementsFile, requirements, StandardCopyOption.REPLACE_EXISTING);
+        } else {
+            NativeLoader.extractFile("/requirements.txt", requirements);
+        }
+        for (String extra : extras) {
+            NativeLoader.extractFile("/extras/" + extra + ".py", targetDir.resolve("extras/" + extra + ".py"));
+            Path extraRequirements = targetDir.resolve("extras/" + extra + ".txt");
+            NativeLoader.extractFile("/extras/" + extra + ".txt", extraRequirements);
+            Files.writeString(requirements, "\n" + Files.readString(extraRequirements), StandardOpenOption.APPEND);
+        }
+        writeWorkerConfig(targetDir.resolve("worker.json"));
+        String requirementsHash = sha256Hex(Files.readAllBytes(requirements));
+        List<String> torchLines = TorchBuilds.torchRequirements(Files.readString(requirements));
+        resolvedTorch = resolveTorch(torchLines);
+
+        deleteRecursively(targetDir.resolve("python_dist"));
+        setupVenvPython(targetDir, requirementsHash, isWindows, torchLines);
+    }
+
+    private String resolveTorch(List<String> torchLines) {
+        if (torchBuild.equals(TorchBuilds.DEFAULT)) {
+            return TorchBuilds.DEFAULT;
+        }
+        if (torchLines.isEmpty()) {
+            log("INFO", "torch(\"" + torchBuild + "\") ignored: the requirements do not install torch");
+            return TorchBuilds.DEFAULT;
+        }
+        boolean mac = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
+        String build = torchBuild;
+        if (build.equals(TorchBuilds.AUTO)) {
+            build = TorchBuilds.recommend(mac, TorchBuilds.detectDriverCuda(), TorchBuilds.pinnedTorch(torchLines, pythonInterpreter == null ? pythonVersion : null),
+                    TorchBuilds::published);
+        } else if (mac && !build.equals(TorchBuilds.CPU)) {
+            throw new IllegalStateException("torch(\"" + build + "\") has no macOS wheels; use default or cpu");
+        }
+        log("INFO", "Using torch build " + build);
+        return build;
+    }
+
+    private void writeWorkerConfig(Path configFile) throws Exception {
+        StringBuilder json = new StringBuilder("{\"extras\": [");
+        for (int i = 0; i < extras.size(); i++) {
+            if (i > 0) {
+                json.append(", ");
+            }
+            json.append('"').append(extras.get(i)).append('"');
+        }
+        json.append("], \"module_dirs\": [");
+        for (int i = 0; i < moduleDirs.size(); i++) {
+            if (i > 0) {
+                json.append(", ");
+            }
+            json.append('"').append(moduleDirs.get(i).toString().replace("\\", "\\\\").replace("\"", "\\\""))
+                    .append('"');
+        }
+        json.append("], \"llm_model\": \"").append(llmModel.replace("\\", "\\\\").replace("\"", "\\\""))
+                .append("\"}\n");
+        Files.writeString(configFile, json.toString());
+    }
+
+    private static boolean isInstalled(Path markerFile, String requirementsHash) throws Exception {
+        return Files.exists(markerFile) && Files.readString(markerFile).trim().equals(requirementsHash);
+    }
+
+    private static String sha256Hex(byte[] data) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+    }
+
+    private static Path cacheDir() {
+        return Paths.get(System.getProperty("user.home"), ".jpyrust", "cache");
+    }
+
+    private Path standalonePython() throws Exception {
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        boolean isWindows = os.contains("win");
+        String arch = NativeLoader.normalizeArch(System.getProperty("os.arch"));
+        String triple = arch + (isWindows ? "-pc-windows-msvc" : os.contains("mac") ? "-apple-darwin"
+                : NativeLoader.isMusl() ? "-unknown-linux-musl" : "-unknown-linux-gnu");
+        String version = STANDALONE_PYTHON.get(pythonVersion);
+        String sha256 = STANDALONE_SHA256.get(version + "-" + triple);
+        if (sha256 == null) {
+            throw new JPyRustException("No Python " + pythonVersion + " download for " + triple
+                    + "; pass python(Path) to use an installed interpreter");
+        }
+        String name = "cpython-" + version + "+" + STANDALONE_RELEASE + "-" + triple + "-install_only";
+        Path home = cacheDir().resolve(name);
+        Path python = home.resolve(isWindows ? "python/python.exe" : "python/bin/python3");
+        if (Files.exists(python)) {
+            return python;
+        }
+        Path archive = download("https://github.com/astral-sh/python-build-standalone/releases/download/"
+                + STANDALONE_RELEASE + "/" + name.replace("+", "%2B") + ".tar.gz", sha256, cacheDir().resolve(name + ".tar.gz"));
+        Path staging = Files.createTempDirectory(cacheDir(), "extract-");
+        runOrFail("Failed to extract " + archive, cacheDir(), "tar", "-xzf", archive.toString(), "-C", staging.toString());
+        try {
+            Files.move(staging, home, StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.FileSystemException e) {
+            if (!Files.exists(python)) {
+                throw e;
+            }
+            deleteRecursively(staging);
+        }
+        Files.deleteIfExists(archive);
+        return python;
+    }
+
+    private static void deleteRecursively(Path dir) throws Exception {
+        if (!Files.exists(dir)) {
+            return;
+        }
+        try (var paths = Files.walk(dir)) {
+            paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        }
+    }
+
+    private Path download(String url, String expectedSha256, Path target) throws Exception {
+        Files.createDirectories(target.getParent());
+        if (Files.exists(target) && sha256Hex(Files.readAllBytes(target)).equals(expectedSha256)) {
+            return target;
+        }
+        log("INFO", "Downloading " + url);
+        HttpClient client = HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .proxy(ProxySelector.getDefault())
+                .connectTimeout(Duration.ofSeconds(30))
+                .build();
+        HttpResponse<Path> response = client.send(HttpRequest.newBuilder(URI.create(url)).build(),
+                HttpResponse.BodyHandlers.ofFile(target));
+        if (response.statusCode() != 200) {
+            Files.deleteIfExists(target);
+            throw new RuntimeException("Download failed (HTTP " + response.statusCode() + "): " + url);
+        }
+        String actual = sha256Hex(Files.readAllBytes(target));
+        if (!actual.equals(expectedSha256)) {
+            Files.deleteIfExists(target);
+            throw new RuntimeException("Checksum mismatch for " + url + ": expected " + expectedSha256 + ", got " + actual);
+        }
+        return target;
+    }
+
+    private void runOrFail(String failureMessage, Path workingDir, String... command) throws Exception {
+        ProcessBuilder pb = new ProcessBuilder(command);
+        pb.directory(workingDir.toFile());
+        pb.redirectErrorStream(true);
+        Process process = pb.start();
+        drainQuietly(process);
+        if (process.waitFor() != 0) {
+            throw new RuntimeException(failureMessage);
+        }
+    }
+
+    private void setupVenvPython(Path targetDir, String requirementsHash, boolean isWindows, List<String> torchLines)
+            throws Exception {
+        Path markerFile = targetDir.resolve(".installed");
+        Path venvDir = targetDir.resolve("venv");
+        Path venvPython = venvDir.resolve(isWindows ? "Scripts/python.exe" : "bin/python3");
+        Path requirements = targetDir.resolve("requirements.txt");
+
+        Path interpreterFile = venvDir.resolve(".jpyrust-python");
+        String interpreter = pythonInterpreter != null
+                ? "path:" + pythonInterpreter.toAbsolutePath()
+                : "cpython-" + STANDALONE_PYTHON.get(pythonVersion) + "+" + STANDALONE_RELEASE;
+        if (!resolvedTorch.equals(TorchBuilds.DEFAULT)) {
+            interpreter += " torch=" + resolvedTorch;
+        }
+        if (Files.exists(markerFile) && Files.exists(venvPython) && !Files.exists(interpreterFile)) {
+            Files.writeString(interpreterFile, interpreter);
+        }
+        if (Files.exists(markerFile)
+                && !(Files.exists(interpreterFile) && Files.readString(interpreterFile).equals(interpreter))) {
+            log("INFO", "Python changed to " + interpreter + "; rebuilding " + venvDir);
+            deleteRecursively(venvDir);
+            Files.delete(markerFile);
+        }
+
+        if (!Files.exists(markerFile)) {
+            deleteRecursively(venvDir);
+            if (pythonInterpreter != null) {
+                runOrFail("Failed to create venv with " + pythonInterpreter + " at: " + venvDir, targetDir,
+                        pythonInterpreter.toString(), "-m", "venv", "--system-site-packages", venvDir.toString());
+            } else {
+                runOrFail("Failed to create Python " + pythonVersion + " venv at: " + venvDir, targetDir,
+                        standalonePython().toString(), "-m", "venv", venvDir.toString());
+            }
+            Files.writeString(interpreterFile, interpreter);
+
+            // openai-whisper ships no wheel on PyPI (sdist only), and its legacy setup.py
+            // imports pkg_resources at build time. Pip's default isolated build overlay only
+            // installs the latest setuptools/wheel, which no longer guarantees pkg_resources
+            // there — so we pre-install an older setuptools into the venv itself and build
+            // against that with --no-build-isolation. This only affects packages that need a
+            // build step (i.e. openai-whisper); everything else in requirements.txt ships
+            // wheels and installs unaffected by either flag.
+            ProcessBuilder setuptoolsPb = new ProcessBuilder(
+                    venvPython.toString(), "-m", "pip", "install", "setuptools<70", "wheel");
+            setuptoolsPb.directory(targetDir.toFile());
+            setuptoolsPb.redirectErrorStream(true);
+            Process setuptoolsProc = setuptoolsPb.start();
+            drainQuietly(setuptoolsProc);
+            if (setuptoolsProc.waitFor() != 0) {
+                throw new RuntimeException("Failed to pre-install setuptools/wheel in " + venvDir);
+            }
+        }
+
+        if (!isInstalled(markerFile, requirementsHash)) {
+            if (!resolvedTorch.equals(TorchBuilds.DEFAULT)) {
+                List<String> command = new ArrayList<>(List.of(venvPython.toString(), "-m", "pip", "install",
+                        "--index-url", TorchBuilds.INDEX + resolvedTorch, "--extra-index-url", "https://pypi.org/simple"));
+                command.addAll(torchLines);
+                runOrFail("pip install failed for the " + resolvedTorch + " build of torch in " + venvDir, targetDir,
+                        command.toArray(String[]::new));
+            }
+            ProcessBuilder pipPb = new ProcessBuilder(
+                    venvPython.toString(), "-m", "pip", "install", "--no-build-isolation",
+                    "-r", requirements.toString());
+            pipPb.directory(targetDir.toFile());
+            pipPb.redirectErrorStream(true);
+            Process pipProc = pipPb.start();
+            drainQuietly(pipProc);
+            if (pipProc.waitFor() != 0) {
+                throw new RuntimeException("pip install failed for requirements.txt in " + venvDir);
+            }
+
+            Files.writeString(markerFile, requirementsHash);
+        }
+
+        this.pythonExe = venvPython;
+    }
+
+    private void drainQuietly(Process process) throws Exception {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                log("DEBUG", line);
+            }
+        }
+    }
+}
