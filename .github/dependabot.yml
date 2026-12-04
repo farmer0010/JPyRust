@@ -18,7 +18,6 @@ updates:
     open-pull-requests-limit: 3
     ignore:
       - dependency-name: org.springframework.boot:spring-boot-dependencies
-        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: pip
     directory: /
