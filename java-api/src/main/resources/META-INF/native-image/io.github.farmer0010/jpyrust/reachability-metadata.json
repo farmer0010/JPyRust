@@ -1,0 +1,76 @@
+{
+  "reflection": [
+    {
+      "type": "com.jpyrust.JPyRustBridge",
+      "jniAccessible": true,
+      "fields": [{ "name": "instanceId" }, { "name": "nativePtr" }],
+      "methods": [{ "name": "log", "parameterTypes": ["java.lang.String", "java.lang.String"] }]
+    },
+    { "type": "com.jpyrust.JPyRustException", "jniAccessible": true, "methods": [{ "name": "<init>", "parameterTypes": ["java.lang.String"] }] },
+    { "type": "com.jpyrust.TaskFailedException", "jniAccessible": true, "methods": [{ "name": "<init>", "parameterTypes": ["java.lang.String"] }] },
+    { "type": "com.jpyrust.WorkerTimeoutException", "jniAccessible": true, "methods": [{ "name": "<init>", "parameterTypes": ["java.lang.String"] }] },
+    { "type": "com.jpyrust.WorkerCrashedException", "jniAccessible": true, "methods": [{ "name": "<init>", "parameterTypes": ["java.lang.String"] }] },
+    { "type": "com.jpyrust.GpuOutOfMemoryException", "jniAccessible": true, "methods": [{ "name": "<init>", "parameterTypes": ["java.lang.String"] }] },
+    { "type": "java.lang.RuntimeException", "jniAccessible": true, "methods": [{ "name": "<init>", "parameterTypes": ["java.lang.String"] }] },
+    { "type": "java.lang.Boolean", "jniAccessible": true, "methods": [{ "name": "getBoolean", "parameterTypes": ["java.lang.String"] }] },
+    {
+      "type": "java.lang.CharSequence",
+      "jniAccessible": true,
+      "methods": [
+        { "name": "charAt", "parameterTypes": ["int"] },
+        { "name": "length", "parameterTypes": [] },
+        { "name": "subSequence", "parameterTypes": ["int", "int"] }
+      ]
+    },
+    {
+      "type": "java.lang.Class",
+      "jniAccessible": true,
+      "methods": [
+        { "name": "forName", "parameterTypes": ["java.lang.String"] },
+        { "name": "forName", "parameterTypes": ["java.lang.String", "boolean", "java.lang.ClassLoader"] },
+        { "name": "getClassLoader", "parameterTypes": [] },
+        { "name": "getName", "parameterTypes": [] }
+      ]
+    },
+    {
+      "type": "java.lang.ClassLoader",
+      "jniAccessible": true,
+      "methods": [
+        { "name": "getSystemClassLoader", "parameterTypes": [] },
+        { "name": "loadClass", "parameterTypes": ["java.lang.String"] }
+      ]
+    },
+    { "type": "java.lang.String", "jniAccessible": true, "methods": [{ "name": "intern", "parameterTypes": [] }] },
+    {
+      "type": "java.lang.Thread",
+      "jniAccessible": true,
+      "methods": [
+        { "name": "currentThread", "parameterTypes": [] },
+        { "name": "getContextClassLoader", "parameterTypes": [] },
+        { "name": "getId", "parameterTypes": [] },
+        { "name": "getName", "parameterTypes": [] },
+        { "name": "setContextClassLoader", "parameterTypes": ["java.lang.ClassLoader"] },
+        { "name": "setName", "parameterTypes": ["java.lang.String"] }
+      ]
+    },
+    {
+      "type": "java.lang.Throwable",
+      "jniAccessible": true,
+      "methods": [
+        { "name": "addSuppressed", "parameterTypes": ["java.lang.Throwable"] },
+        { "name": "getCause", "parameterTypes": [] },
+        { "name": "getMessage", "parameterTypes": [] },
+        { "name": "getStackTrace", "parameterTypes": [] },
+        { "name": "getSuppressed", "parameterTypes": [] }
+      ]
+    },
+    { "type": "io.opentelemetry.api.GlobalOpenTelemetry" }
+  ],
+  "resources": [
+    { "glob": "ai_worker.py" },
+    { "glob": "jpyrust.py" },
+    { "glob": "requirements.txt" },
+    { "glob": "extras/*" },
+    { "glob": "natives/*/jpyrust.*" }
+  ]
+}

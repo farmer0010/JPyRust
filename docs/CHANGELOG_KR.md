@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **기능:** GraalVM native image를 지원합니다. JAR에 네이티브, Python 워커 파일, Rust 브리지가 JNI로 부르는 Java 멤버에 대한 native-image 메타데이터가 들어 있어, 별도 옵션 없이 GraalVM 25의 `native-image`로 빌드됩니다. `proxy(...)`에 넘기는 인터페이스는 애플리케이션이 등록합니다. CI는 `examples/quickstart`를 Linux와 macOS에서 GraalVM 25로 네이티브 실행 파일로 빌드해 실제 Python 워커로 실행합니다.
+
 * **v2.3.0**
     * **기능:** x86_64·aarch64의 Alpine 등 musl 기반 Linux를 지원합니다. JAR에 `linux-x86_64-musl`, `linux-aarch64-musl` 네이티브가 들어가고 `/lib/ld-musl-*.so.1`이 있으면 이를 고르며, `initialize()`는 python-build-standalone의 musl용 CPython을 내려받습니다. 그래서 `alpine` 이미지에서도 추가 설정 없이 같은 코드가 돕니다. CI는 두 네이티브를 `rust:alpine`에서 빌드하고 `alpine:3.22`에서 실제 워커로 Java 테스트를 돌립니다.
     * **기능:** 내장 extras(`vision`, `audio`, `ml`, `llm`)가 Python 3.13과 3.14에서도 설치됩니다. torch 2.14.1과 각 패키지의 최신 버전을 쓰고, 3.11~3.12는 기존 torch 2.2 고정을 유지합니다. `torch("auto")`는 쓰는 Python 버전에 맞는 torch 고정 버전을 읽고 `cu129`, `cu130`, `cu132` 빌드도 알기 때문에, 3.13 이상에서 CUDA 12.6~12.9 드라이버는 `cu126`을 받습니다.
