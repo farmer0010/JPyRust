@@ -3,10 +3,13 @@ package com.jpyrust.spring;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jpyrust.JPyRustBridge;
+import com.jpyrust.Task;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.CleanupMode;
@@ -53,9 +56,17 @@ class JPyRustAutoConfigurationTest {
                     try (var chunks = template.callStream("ECHO", "streamed")) {
                         assertThat(chunks.toList()).containsExactly("streamed");
                     }
-                    assertThat(template.proxy(Echo.class).echo("typed")).isEqualTo("typed");
-                    assertThat(context.getBean(MeterRegistry.class).get("jpyrust.calls")
-                            .tag("task", "ECHO").tag("outcome", "success").timer().count()).isEqualTo(3);
+                    MeterRegistry registry = context.getBean(MeterRegistry.class);
+                    assertThat(registry.get("jpyrust.calls").tag("task", "ECHO").tag("outcome", "success")
+                            .timer().count()).isEqualTo(2);
+                    Echo echo = template.proxy(Echo.class);
+                    assertThat(echo.echo("typed")).isEqualTo("typed");
+                    assertThat(echo.later("async").join()).isEqualTo("async");
+                    try (Stream<String> chunks = echo.chunks("proxied stream")) {
+                        assertThat(chunks.toList()).containsExactly("proxied stream");
+                    }
+                    assertThat(registry.get("jpyrust.calls").tag("task", "ECHO").tag("outcome", "success")
+                            .timer().count()).isEqualTo(5);
                     assertThat(context.getBean("jpyRustHealthIndicator", HealthIndicator.class).health().getStatus())
                             .isEqualTo(Status.UP);
                 });
@@ -63,5 +74,11 @@ class JPyRustAutoConfigurationTest {
 
     interface Echo {
         String echo(String text);
+
+        @Task("ECHO")
+        CompletableFuture<String> later(String text);
+
+        @Task("ECHO")
+        Stream<String> chunks(String text);
     }
 }

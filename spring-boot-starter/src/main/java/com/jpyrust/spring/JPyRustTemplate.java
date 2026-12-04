@@ -2,7 +2,7 @@ package com.jpyrust.spring;
 
 import com.jpyrust.JPyRustBridge;
 import com.jpyrust.NDArray;
-import com.jpyrust.TaskProxy;
+import com.jpyrust.TaskCalls;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
 import java.util.Spliterator;
@@ -14,7 +14,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
-public class JPyRustTemplate {
+public class JPyRustTemplate implements TaskCalls {
 
     private final JPyRustBridge bridge;
     private final CallObserver observer;
@@ -93,24 +93,8 @@ public class JPyRustTemplate {
                 .map(chunk -> new String(chunk, StandardCharsets.UTF_8));
     }
 
-    @SuppressWarnings("removal")
     public <T> T proxy(Class<T> type) {
-        return TaskProxy.create(type, new TaskProxy.Calls() {
-            @Override
-            public byte[] call(String task, byte[] input, String args) {
-                return JPyRustTemplate.this.call(task, input, args);
-            }
-
-            @Override
-            public CompletableFuture<byte[]> callAsync(String task, byte[] input, String args) {
-                return JPyRustTemplate.this.callAsync(task, input, args);
-            }
-
-            @Override
-            public Stream<byte[]> callStream(String task, byte[] input, String args) {
-                return JPyRustTemplate.this.callStream(task, input, args);
-            }
-        });
+        return TaskCalls.proxy(type, this);
     }
 
     public JPyRustBridge bridge() {

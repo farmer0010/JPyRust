@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 
+/** @deprecated Internal; moves to {@code com.jpyrust.internal} in 3.0.0. Not meant to be called by applications. */
 @Deprecated(since = "2.5.0", forRemoval = true)
 public class NativeLoader {
 

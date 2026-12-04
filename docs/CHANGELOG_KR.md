@@ -1,7 +1,8 @@
 # 변경 이력
 
 * **Unreleased**
-    * **지원 중단 예정:** 내부용인 `NativeLoader`, `JPyRustCli`, `TaskProxy`와 빈 클래스 `JPyRust`를 제거 예정으로 표시했습니다. 3.0.0에서 `com.jpyrust.internal`로 옮깁니다(`JPyRust`는 삭제). 3.0.0에서는 Python 3.11~3.12도 3.13 이상과 같은 고정 버전(torch 2.14, `numpy` 2.3, `pandas` 3)을 씁니다. 자세한 내용은 [Planned for 3.0.0](COMPATIBILITY.md#planned-for-300)을 보세요.
+    * **기능:** `TaskCalls`로 직접 정한 호출 경로 위에 `proxy(...)` 방식의 인터페이스를 만들 수 있습니다. `call`, `callAsync`, `callStream`을 구현해 `TaskCalls.proxy(type, calls)`에 넘기면 됩니다. `JPyRustBridge`와 Spring starter의 `JPyRustTemplate`이 이를 구현하고, `JPyRustTemplate.proxy(...)`도 이제 이것을 씁니다. `TaskProxy.create(type, calls)`를 대신합니다.
+    * **지원 중단 예정:** 내부용인 `NativeLoader`, `JPyRustCli`, `TaskProxy`(대신 `TaskCalls` 사용)와 빈 클래스 `JPyRust`를 제거 예정으로 표시했습니다. 3.0.0에서 `com.jpyrust.internal`로 옮깁니다(`JPyRust`는 삭제). 3.0.0에서는 Python 3.11~3.12도 3.13 이상과 같은 고정 버전(torch 2.14, `numpy` 2.3, `pandas` 3)을 씁니다. 자세한 내용은 [Planned for 3.0.0](COMPATIBILITY.md#planned-for-300)을 보세요.
     * **수정:** `close()`가 Python 워커를 바로 죽이지 않고 스스로 끝나게 합니다(stdin을 닫고, 3초 뒤에도 남아 있을 때만 종료시킴). Python이 쥐고 있던 자원을 정리하므로, 모델을 내려받을 때 `tqdm`처럼 `multiprocessing` 락을 쓴 워커를 닫은 뒤 나오던 `resource_tracker: There appear to be 1 leaked semaphore objects` 경고가 더 이상 나오지 않습니다. 시간 초과, 크래시, GPU 메모리 부족 뒤의 재시작은 지금처럼 워커를 바로 종료시킵니다.
 
 * **v2.4.0**

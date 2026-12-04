@@ -40,7 +40,7 @@ import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 @SuppressWarnings("removal")
-public class JPyRustBridge implements AutoCloseable {
+public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
     private static final String STANDALONE_RELEASE = "20261110";
     private static final String DEFAULT_PYTHON_VERSION = "3.11";
@@ -833,22 +833,7 @@ public class JPyRustBridge implements AutoCloseable {
     }
 
     public <T> T proxy(Class<T> type) {
-        return TaskProxy.create(type, new TaskProxy.Calls() {
-            @Override
-            public byte[] call(String task, byte[] input, String args) {
-                return JPyRustBridge.this.call(task, input, args);
-            }
-
-            @Override
-            public CompletableFuture<byte[]> callAsync(String task, byte[] input, String args) {
-                return JPyRustBridge.this.callAsync(task, input, args);
-            }
-
-            @Override
-            public Stream<byte[]> callStream(String task, byte[] input, String args) {
-                return JPyRustBridge.this.callStream(task, input, args);
-            }
-        });
+        return TaskCalls.proxy(type, this);
     }
 
     public Batcher.Builder batcher(String taskName) {

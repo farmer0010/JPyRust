@@ -148,4 +148,35 @@ public class TaskProxyTest {
                 .toArray(String[]::new));
         assertThrows(IllegalArgumentException.class, () -> TaskProxy.create(String.class, calls));
     }
+
+    @Test
+    public void taskCallsProxyRoutesThroughAnyTaskCalls() throws Exception {
+        FakeCalls fake = new FakeCalls().answer("SCORE", "0.5");
+        List<String> routed = new ArrayList<>();
+        TaskCalls calls = new TaskCalls() {
+            @Override
+            public byte[] call(String task, byte[] input, String args) {
+                routed.add("call " + task);
+                return fake.call(task, input, args);
+            }
+
+            @Override
+            public CompletableFuture<byte[]> callAsync(String task, byte[] input, String args) {
+                routed.add("callAsync " + task);
+                return fake.callAsync(task, input, args);
+            }
+
+            @Override
+            public Stream<byte[]> callStream(String task, byte[] input, String args) {
+                routed.add("callStream " + task);
+                return fake.callStream(task, input, args);
+            }
+        };
+        Scorer scorer = TaskCalls.proxy(Scorer.class, calls);
+
+        assertEquals(0.5, scorer.score("great"));
+        assertEquals(0.5, scorer.scoreAsync("great", "").get());
+        assertEquals(List.of("a", "b"), scorer.sentences("one. two.").toList());
+        assertEquals(List.of("call SCORE", "callAsync SCORE", "callStream SENTENCES"), routed);
+    }
 }

@@ -53,21 +53,18 @@ On 3.11–3.12 this moves task code from `numpy` 1 to 2, torch 2.2 to 2.14 and `
 
 ### Internal classes leave `com.jpyrust`
 
-These public classes are internal and are deprecated for removal from 2.5.0. In 3.0.0 they move to `com.jpyrust.internal`, and a `module-info.java` exports only `com.jpyrust`.
+These public classes are internal and are deprecated for removal from 2.5.0. In 3.0.0 they move to `com.jpyrust.internal`.
 
 | Class | Used by | Plan |
 | --- | --- | --- |
 | `NativeLoader` | `JPyRustBridge`, `JPyRustCli` | Moves to `com.jpyrust.internal` |
 | `JPyRustCli` | the JAR's `Main-Class` (`java -jar jpyrust.jar doctor`) | Moves; the manifest follows, so the commands do not change |
 | `JPyRust` | nothing (empty class) | Removed |
-| `TaskProxy` | `JPyRustBridge.proxy`, and `JPyRustTemplate.proxy` in the Spring Boot starter | See below |
+| `TaskProxy` | nothing outside `com.jpyrust` since 2.5.0 | Moves; use `TaskCalls` instead |
 
 `JPyRustBridge`, `NDArray`, `Task`, `Batcher`, `JPyRustTracing` and the exception classes stay. `JPyRustBridge` and the exception classes cannot move anyway: the Rust bridge reaches them by name over JNI.
 
-The starter's `JPyRustTemplate.proxy(type)` calls `TaskProxy.create(type, calls)` with a `TaskProxy.Calls` that routes `call`, `callAsync` and `callStream` through the template, so proxied calls get its Micrometer timers. Two ways to keep that working:
-
-1. Move `TaskProxy` to `com.jpyrust.internal` and export the package only to the starter (`exports com.jpyrust.internal to <starter module>`). Nothing new is public, but the starter needs a module name, and on the class path, where most applications run, the class stays reachable.
-2. Keep a small public entry point for it in `com.jpyrust`: the `Calls` interface and a `proxy(Class<T>, Calls)` factory. The starter uses only public API, and other integrations can build proxies over their own call routing, at the cost of two public types to keep stable.
+`TaskCalls` replaces `TaskProxy` from 2.5.0. It has the three calls a proxy routes through (`call`, `callAsync`, `callStream` with `byte[]` input) and a static `TaskCalls.proxy(Class<T>, TaskCalls)` factory. `JPyRustBridge` and the starter's `JPyRustTemplate` implement it, so `JPyRustTemplate.proxy(type)` builds its proxy over the template's own calls with public API only and proxied calls keep the Micrometer timers. Code that calls `TaskProxy.create(type, calls)` changes to `TaskCalls.proxy(type, calls)`; a `TaskProxy.Calls` implementation already is a `TaskCalls`.
 
 The baseline of the API compatibility check moves to 3.0.0 with the release.
 
