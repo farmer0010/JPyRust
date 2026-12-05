@@ -21,7 +21,7 @@ public class ExtrasOnNewPythonTest {
     private static final Path FIXTURES = Path.of("..", "test-fixtures");
 
     @ParameterizedTest
-    @ValueSource(strings = {"3.13", "3.14"})
+    @ValueSource(strings = {"3.11", "3.12", "3.13", "3.14"})
     public void everyExtraRunsItsTask(String pythonVersion, @TempDir(cleanup = CleanupMode.NEVER) Path dir) throws Exception {
         Path modules = Files.createDirectories(dir.resolve("tasks"));
         Files.writeString(modules.resolve("version_task.py"),

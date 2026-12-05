@@ -53,8 +53,8 @@ public final class TorchBuilds {
         return lines;
     }
 
-    // The extras pin a different torch per Python version ("torch==2.2.0; python_version < \"3.13\""). Without a
-    // known version (a custom interpreter) the first pin is used.
+    // Requirements may pin a different torch per Python version ("torch==2.2.0; python_version < \"3.13\""). Without
+    // a known version (a custom interpreter) the first pin is used.
     public static Optional<String> pinnedTorch(List<String> torchLines, String pythonVersion) {
         for (String line : torchLines) {
             Matcher matcher = TORCH_PIN.matcher(line);

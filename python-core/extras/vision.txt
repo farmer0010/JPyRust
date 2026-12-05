@@ -1,16 +1,8 @@
-numpy==1.26.4; python_version < "3.13"
-opencv-python-headless==4.10.0.84; python_version < "3.13"
-ultralytics==8.2.0; python_version < "3.13"
-pillow==10.2.0; python_version < "3.13"
-requests==2.31.0; python_version < "3.13"
-scipy==1.12.0; python_version < "3.13"
-torch==2.2.0; python_version < "3.13"
-torchvision==0.17.0; python_version < "3.13"
-numpy==2.3.5; python_version >= "3.13"
-opencv-python-headless==5.1.0.95; python_version >= "3.13"
-ultralytics==8.4.224; python_version >= "3.13"
-pillow==13.0.0; python_version >= "3.13"
-requests==2.34.2; python_version >= "3.13"
-scipy==1.17.1; python_version >= "3.13"
-torch==2.14.1; python_version >= "3.13"
-torchvision==0.29.2; python_version >= "3.13"
+numpy==2.3.5
+opencv-python-headless==5.1.0.95
+ultralytics==8.4.224
+pillow==13.0.0
+requests==2.34.2
+scipy==1.17.1
+torch==2.14.1
+torchvision==0.29.2
