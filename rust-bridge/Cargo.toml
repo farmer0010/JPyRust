@@ -22,3 +22,9 @@ windows-sys = { version = "0.101", features = [
     "Win32_Security_Authorization",
     "Win32_System_SystemServices",
 ] }
+
+# panic stays "unwind": the JNI entry points catch Rust panics and turn them into Java exceptions.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
