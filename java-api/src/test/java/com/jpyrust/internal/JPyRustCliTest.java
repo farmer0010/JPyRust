@@ -1,4 +1,4 @@
-package com.jpyrust;
+package com.jpyrust.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -8,7 +8,6 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
-@SuppressWarnings("removal")
 public class JPyRustCliTest {
 
     private final ByteArrayOutputStream out = new ByteArrayOutputStream();

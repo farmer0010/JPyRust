@@ -1,4 +1,7 @@
-package com.jpyrust;
+package com.jpyrust.internal;
+
+import com.jpyrust.JPyRustBridge;
+import com.jpyrust.JPyRustException;
 
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -11,9 +14,6 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-/** @deprecated Internal; moves to {@code com.jpyrust.internal} in 3.0.0. Run the commands with {@code java -jar jpyrust.jar}. */
-@Deprecated(since = "2.5.0", forRemoval = true)
-@SuppressWarnings("removal")
 public final class JPyRustCli {
 
     private static final String USAGE = String.join("\n",

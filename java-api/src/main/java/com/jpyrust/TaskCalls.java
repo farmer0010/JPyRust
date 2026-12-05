@@ -11,7 +11,6 @@ public interface TaskCalls {
 
     Stream<byte[]> callStream(String task, byte[] input, String args);
 
-    @SuppressWarnings("removal")
     static <T> T proxy(Class<T> type, TaskCalls calls) {
         return TaskProxy.build(type, calls);
     }

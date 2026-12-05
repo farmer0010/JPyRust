@@ -1,5 +1,8 @@
 package com.jpyrust;
 
+import com.jpyrust.internal.NativeLoader;
+import com.jpyrust.internal.TorchBuilds;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -29,7 +32,6 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
-@SuppressWarnings("removal")
 public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
     private static final String DEFAULT_PYTHON_VERSION = "3.11";

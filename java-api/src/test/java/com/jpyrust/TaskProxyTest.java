@@ -15,7 +15,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
-@SuppressWarnings("removal")
 public class TaskProxyTest {
 
     interface Scorer {
@@ -39,7 +38,7 @@ public class TaskProxyTest {
         }
     }
 
-    static class FakeCalls implements TaskProxy.Calls {
+    static class FakeCalls implements TaskCalls {
         final List<String> calls = new ArrayList<>();
         final Map<String, byte[]> answers = new HashMap<>();
 
@@ -69,7 +68,7 @@ public class TaskProxyTest {
     @Test
     public void methodsCallTheTaskNamedAfterThemAndConvertTheResult() throws Exception {
         FakeCalls calls = new FakeCalls().answer("SCORE", "0.93").answer("FLAGGED", "true").answer("COUNT", "42");
-        Scorer scorer = TaskProxy.create(Scorer.class, calls);
+        Scorer scorer = TaskProxy.build(Scorer.class, calls);
 
         assertEquals(0.93, scorer.score("great"));
         assertEquals(0.93, scorer.scoreAsync("great", "v2").get());
@@ -85,19 +84,19 @@ public class TaskProxyTest {
     @Test
     public void arraysTravelAsNpy() {
         NDArray result = NDArray.of(new float[] {0.5f}, 1);
-        TaskProxy.Calls calls = new FakeCalls() {
+        TaskCalls calls = new FakeCalls() {
             @Override
             public byte[] call(String task, byte[] input, String args) {
                 assertEquals(NDArray.of(new float[] {1f}, 1), NDArray.fromNpy(input));
                 return result.toNpy();
             }
         };
-        assertEquals(result, TaskProxy.create(Scorer.class, calls).normalize(NDArray.of(new float[] {1f}, 1)));
+        assertEquals(result, TaskProxy.build(Scorer.class, calls).normalize(NDArray.of(new float[] {1f}, 1)));
     }
 
     @Test
     public void resultsThatDoNotParseNameTheTask() {
-        Scorer scorer = TaskProxy.create(Scorer.class, new FakeCalls().answer("SCORE", "{\"score\": 1}"));
+        Scorer scorer = TaskProxy.build(Scorer.class, new FakeCalls().answer("SCORE", "{\"score\": 1}"));
         JPyRustException error = assertThrows(JPyRustException.class, () -> scorer.score("x"));
         assertEquals("Task SCORE returned '{\"score\": 1}', not a double", error.getMessage());
     }
@@ -105,10 +104,10 @@ public class TaskProxyTest {
     @Test
     public void objectMethodsDoNotCallPython() {
         FakeCalls calls = new FakeCalls();
-        Scorer scorer = TaskProxy.create(Scorer.class, calls);
+        Scorer scorer = TaskProxy.build(Scorer.class, calls);
         assertTrue(scorer.toString().contains("Scorer"));
         assertEquals(scorer, scorer);
-        assertNotEquals(scorer, TaskProxy.create(Scorer.class, calls));
+        assertNotEquals(scorer, TaskProxy.build(Scorer.class, calls));
         assertEquals(System.identityHashCode(scorer), scorer.hashCode());
         assertTrue(calls.calls.isEmpty());
     }
@@ -145,9 +144,9 @@ public class TaskProxyTest {
                 "MapResult.run: unsupported return type Map (use void, byte[], String, NDArray, int, long, double, "
                         + "boolean, or a CompletableFuture or Stream of them)",
         }, Stream.of(TooManyArgs.class, ObjectInput.class, RawFuture.class, ArrayStream.class, MapResult.class)
-                .map(type -> assertThrows(IllegalArgumentException.class, () -> TaskProxy.create(type, calls)).getMessage())
+                .map(type -> assertThrows(IllegalArgumentException.class, () -> TaskProxy.build(type, calls)).getMessage())
                 .toArray(String[]::new));
-        assertThrows(IllegalArgumentException.class, () -> TaskProxy.create(String.class, calls));
+        assertThrows(IllegalArgumentException.class, () -> TaskProxy.build(String.class, calls));
     }
 
     @Test

@@ -15,17 +15,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
-/** @deprecated Use {@link TaskCalls#proxy(Class, TaskCalls)}; moves to {@code com.jpyrust.internal} in 3.0.0. */
-@Deprecated(since = "2.5.0", forRemoval = true)
-public final class TaskProxy {
-
-    public interface Calls extends TaskCalls {
-        byte[] call(String task, byte[] input, String args);
-
-        CompletableFuture<byte[]> callAsync(String task, byte[] input, String args);
-
-        Stream<byte[]> callStream(String task, byte[] input, String args);
-    }
+final class TaskProxy {
 
     private enum Mode { CALL, ASYNC, STREAM }
 
@@ -36,10 +26,6 @@ public final class TaskProxy {
     }
 
     private TaskProxy() {
-    }
-
-    public static <T> T create(Class<T> type, Calls calls) {
-        return build(type, calls);
     }
 
     static <T> T build(Class<T> type, TaskCalls calls) {

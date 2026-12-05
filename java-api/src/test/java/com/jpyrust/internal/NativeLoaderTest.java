@@ -1,11 +1,10 @@
-package com.jpyrust;
+package com.jpyrust.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import org.junit.jupiter.api.Test;
 
-@SuppressWarnings("removal")
 public class NativeLoaderTest {
 
     @Test

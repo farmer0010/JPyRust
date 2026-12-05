@@ -1,5 +1,8 @@
 package com.jpyrust;
 
+import com.jpyrust.internal.NativeLoader;
+import com.jpyrust.internal.TorchBuilds;
+
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.ProxySelector;
@@ -21,7 +24,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
-@SuppressWarnings("removal")
 final class PythonProvisioner {
 
     static final String STANDALONE_RELEASE = "20261110";

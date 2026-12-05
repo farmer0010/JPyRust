@@ -82,7 +82,7 @@ tasks.named<ProcessResources>("processResources") {
 tasks.named<Jar>("jar") {
     manifest {
         attributes(
-            "Main-Class" to "com.jpyrust.JPyRustCli",
+            "Main-Class" to "com.jpyrust.internal.JPyRustCli",
             "Implementation-Title" to "JPyRust",
             "Implementation-Version" to project.version.toString(),
         )
