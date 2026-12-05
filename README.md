@@ -36,7 +36,7 @@
 | Deploy | One JAR (2.2 MB) | JAR + Python and native build per host (GraalPy: ~160 MB of JARs) | A second service to run |
 | Python crash or hang | Worker restarted, JVM keeps running | A native crash takes the JVM down; a hang blocks the caller | Service restarts separately |
 | CPU-bound Python on N cores | `workers(n)` processes | One GIL per JVM | Several server processes |
-| Call latency, 16 B round trip | 10.7 µs p50 | lowest (no IPC) | 65 µs p50 (loopback) |
+| Call latency, 16 B round trip | 10.7 µs p50 | 2.2 µs p50 (Jep) | 65 µs p50 (HTTP), 82 µs (gRPC) |
 | Full CPython ecosystem | Yes | Jep/Pemja yes, GraalPy partial | Yes |
 
 Latency from [the JMH benchmarks](docs/BENCHMARKS.md) on an Apple M5; in-process bridges were not measured.

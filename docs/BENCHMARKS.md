@@ -34,6 +34,20 @@ The HTTP server has one process, so its threads share one GIL and four callers g
 
 JSON is how arrays usually cross an HTTP boundary between Java and Python: the Java side writes and parses text, the Python side runs `json.loads`, `numpy.array` and `tolist`. `NDArray` sends the raw little-endian values with a 64-byte `.npy` header, so the cost stays close to copying the bytes.
 
+**Other ways to call Python, one caller** (`CallLatencyBenchmark` and `JepLatencyBenchmark`, the same echo, p50, one run on 2026-12-06)
+
+| Payload | JPyRust | Socket server | gRPC | HTTP server | Jep (in-process) |
+| --- | --- | --- | --- | --- | --- |
+| 16 B | 10.9 µs | 14.5 µs | 81.8 µs | 64.9 µs | 2.2 µs |
+| 64 KB | 16.5 µs | 35.4 µs | 107.1 µs | 89.6 µs | 5.6 µs |
+| 1 MB | 78.5 µs | 207.9 µs | 397.3 µs | 719.9 µs | 48.6 µs |
+
+* **Socket server**: length-prefixed bytes on one TCP connection, the fastest a separate Python process gets over loopback without shared memory.
+* **gRPC**: `grpcio` 1.86 and grpc-java 1.86 with raw-byte messages (no protobuf encoding).
+* **Jep**: CPython inside the JVM ([Jep](https://github.com/ninia/jep) 4.4, built with numpy). The input goes in as a `jep.NDArray`; a plain `byte[]` reaches Python as a Java array that `bytes()` copies one element at a time (64 KB: about 490 µs).
+
+Jep is 2–5× faster than JPyRust because nothing leaves the process. That is the trade: a native crash in Jep's Python takes the JVM down, and all Jep threads share one GIL. Every out-of-process option is slower than JPyRust at every size measured.
+
 ## What this does and does not show
 
 * **Shown:** for in-machine calls, shared memory plus a pipe beats HTTP over loopback at every payload size measured, and `workers(n)` turns CPU-bound Python into multi-core throughput without a separate service.
@@ -46,6 +60,18 @@ JSON is how arrays usually cross an HTTP boundary between Java and Python: the J
 make native                     # build the native library for this machine
 ./gradlew :benchmarks:jmh       # about 7 minutes; results in benchmarks/build/results/jmh/results.json
 ./gradlew :benchmarks:jmh -PjmhIncludes=ArrayBenchmark   # one benchmark class
+```
+
+`JepLatencyBenchmark` runs only when Jep is passed in, because Jep has no wheels and builds against a JDK and the Python it runs in. With the interpreter JPyRust downloads (Apple Silicon paths shown):
+
+```bash
+PY=~/.jpyrust/cache/cpython-3.11.18+20261110-aarch64-apple-darwin-install_only/python
+$PY/bin/python3 -m venv /tmp/jep-venv
+/tmp/jep-venv/bin/pip install numpy==1.26.4
+JAVA_HOME=$(/usr/libexec/java_home -v 17) LDFLAGS="-L$PY/lib" \
+  /tmp/jep-venv/bin/pip install --no-build-isolation --no-cache-dir jep==4.4.0
+./gradlew :benchmarks:jmh -PjmhIncludes=JepLatencyBenchmark \
+  -PjepSitePackages=/tmp/jep-venv/lib/python3.11/site-packages -PjepPythonHome=$PY
 ```
 
 The first run downloads Python into `~/.jpyrust/cache` and builds a venv in the system temp directory under `jpyrust-bench/`. The HTTP server is started from that venv's interpreter, so both sides use the same Python.
