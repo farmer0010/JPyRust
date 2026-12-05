@@ -314,15 +314,15 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     private static native void closeNativePtr(long statePtr);
 
     private native byte[] executeTask(String workDir, String taskType, String requestId, String metadata,
-            ByteBuffer data, int length);
+            byte[] data);
 
-    private native void streamStart(String taskType, String requestId, String metadata, ByteBuffer data, int length);
+    private native void streamStart(String taskType, String requestId, String metadata, byte[] data);
 
     private native byte[] streamNext();
 
     private native void streamCancel();
 
-    private byte[] invokeTask(String taskType, String requestId, String metadata, ByteBuffer data, int length) {
+    private byte[] invokeTask(String taskType, String requestId, String metadata, byte[] data) {
         lifecycleLock.readLock().lock();
         try {
             if (!initialized) {
@@ -330,7 +330,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             }
             JPyRustBridge worker = idleWorkers.take();
             try {
-                return PlatformThreads.call(() -> worker.executeTask(workDir, taskType, requestId, metadata, data, length));
+                return PlatformThreads.call(() -> worker.executeTask(workDir, taskType, requestId, metadata, data));
             } finally {
                 idleWorkers.add(worker);
             }
@@ -364,19 +364,16 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
     public String sendTask(String taskType, String metadata) {
         String requestId = java.util.UUID.randomUUID().toString();
-        byte[] result = invokeTask(taskType, requestId, metadata, ByteBuffer.allocateDirect(1), 0);
+        byte[] result = invokeTask(taskType, requestId, metadata, new byte[0]);
         return new String(result, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     public byte[] call(String taskName, byte[] input, String args) {
         requireSingleLine(args);
-        ByteBuffer buffer = ByteBuffer.allocateDirect(Math.max(input.length, 1));
-        buffer.put(input);
-        buffer.flip();
         String requestId = java.util.UUID.randomUUID().toString();
         Tracing.Span span = Tracing.start(taskName);
         try {
-            byte[] result = invokeTask(taskName, requestId, Tracing.args(args, span), buffer, input.length);
+            byte[] result = invokeTask(taskName, requestId, Tracing.args(args, span), input);
             span.end(null);
             return result;
         } catch (RuntimeException e) {
@@ -398,12 +395,10 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
     public Stream<byte[]> callStream(String taskName, byte[] input, String args) {
         requireSingleLine(args);
-        ByteBuffer buffer = ByteBuffer.allocateDirect(Math.max(input.length, 1));
-        buffer.put(input).flip();
         Tracing.Span span = Tracing.start(taskName);
         JPyRustBridge worker;
         try {
-            worker = startStream(taskName, Tracing.args(args, span), buffer, input.length);
+            worker = startStream(taskName, Tracing.args(args, span), input);
         } catch (RuntimeException e) {
             span.end(e);
             throw e;
@@ -413,7 +408,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
                 false).onClose(chunks::cancel);
     }
 
-    private JPyRustBridge startStream(String taskName, String args, ByteBuffer buffer, int length) {
+    private JPyRustBridge startStream(String taskName, String args, byte[] input) {
         lifecycleLock.readLock().lock();
         try {
             if (!initialized) {
@@ -422,7 +417,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             JPyRustBridge worker = idleWorkers.take();
             try {
                 PlatformThreads.call(() -> {
-                    worker.streamStart(taskName, java.util.UUID.randomUUID().toString(), args, buffer, length);
+                    worker.streamStart(taskName, java.util.UUID.randomUUID().toString(), args, input);
                     return null;
                 });
             } catch (RuntimeException e) {
@@ -602,21 +597,28 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return NDArray.fromNpy(result);
     }
 
+    /** The first {@code length} bytes of {@code data}, from index 0 whatever its position. */
+    private static byte[] bytes(ByteBuffer data, int length) {
+        byte[] bytes = new byte[length];
+        data.get(0, bytes);
+        return bytes;
+    }
+
     public byte[] processImage(ByteBuffer data, int length, int width, int height, int channels) {
         String requestId = java.util.UUID.randomUUID().toString();
         String metadata = width + " " + height + " " + channels;
-        return invokeTask("YOLO", requestId, metadata, data, length);
+        return invokeTask("YOLO", requestId, metadata, bytes(data, length));
     }
 
     public byte[] processImage(ByteBuffer data, int length, int width, int height, int channels, String requestId) {
         String metadata = width + " " + height + " " + channels;
-        return invokeTask("YOLO", requestId, metadata, data, length);
+        return invokeTask("YOLO", requestId, metadata, bytes(data, length));
     }
 
     public byte[] processAudio(ByteBuffer data, int length, int sampleRate) {
         String requestId = java.util.UUID.randomUUID().toString();
         String metadata = String.valueOf(sampleRate);
-        return invokeTask("WHISPER", requestId, metadata, data, length);
+        return invokeTask("WHISPER", requestId, metadata, bytes(data, length));
     }
 
     public byte[] processEdgeDetection(byte[] imageData, int width, int height, int channels) {

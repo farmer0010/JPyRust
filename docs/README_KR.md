@@ -36,7 +36,7 @@
 | 배포 | JAR 하나 (2.2MB) | JAR + 서버마다 Python과 네이티브 빌드 (GraalPy는 JAR만 ~160MB) | 서비스를 하나 더 운영 |
 | Python이 죽거나 멈추면 | 워커만 재시작, JVM은 계속 동작 | 네이티브 크래시는 JVM까지 종료, 멈추면 호출 스레드가 막힘 | 서비스가 따로 재시작 |
 | CPU를 쓰는 Python을 N코어로 | `workers(n)` 프로세스 | JVM당 GIL 하나 | 서버 프로세스 여러 개 |
-| 호출 지연, 16B 왕복 | p50 10.8µs | 가장 낮음 (IPC 없음) | p50 68µs (루프백) |
+| 호출 지연, 16B 왕복 | p50 10.7µs | 가장 낮음 (IPC 없음) | p50 65µs (루프백) |
 | CPython 생태계 전체 | 예 | Jep·Pemja 예, GraalPy 일부 | 예 |
 
 지연 시간은 Apple M5에서 돌린 [JMH 벤치마크](BENCHMARKS.md) 결과이며, 같은 프로세스 방식은 측정하지 않았습니다.
@@ -44,8 +44,8 @@
 ### 🌟 왜 JPyRust인가요?
 * 📦 **의존성 하나, 설치 불필요**: 모든 OS에서 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)의 체크섬 검증된 CPython을 씁니다. 기본은 3.11이고 `pythonVersion(...)`으로 3.12~3.14를 고를 수 있으며, `~/.jpyrust/cache`에 캐시합니다. glibc 기반 Docker 이미지에서도 그대로 동작합니다.
 * 🛡️ **장애 격리**: 세그폴트, `os._exit`, 멈춘 작업은 `WorkerCrashedException` / `WorkerTimeoutException`이 되고 워커가 다시 뜹니다. JVM이 같이 죽지 않습니다.
-* 🚀 **공유 메모리 IPC**: 입출력이 재사용하는 공유 메모리 버퍼로 오가며, 측정한 크기(16B~1MB)에서 루프백 HTTP 호출보다 3.7~6.3배 빠릅니다.
-* 🔄 **멀티코어 Python**: `workers(4)`는 브리지 하나 뒤에 Python 프로세스 4개를 띄웁니다. CPU를 쓰는 코드에서 워커 1개보다 처리량이 3.2배이고, GIL 하나에 묶인 구조로는 할 수 없는 일입니다.
+* 🚀 **공유 메모리 IPC**: 입출력이 재사용하는 공유 메모리 버퍼로 오가며, 측정한 크기(16B~1MB)에서 루프백 HTTP 호출보다 5.6~12.3배 빠릅니다.
+* 🔄 **멀티코어 Python**: `workers(4)`는 브리지 하나 뒤에 Python 프로세스 4개를 띄웁니다. CPU를 쓰는 코드에서 워커 1개보다 처리량이 3.0배이고, GIL 하나에 묶인 구조로는 할 수 없는 일입니다.
 * 🌱 **Spring Boot starter**: `jpyrust.*` 설정, `JPyRustTemplate`, Micrometer 타이머, Actuator 헬스 체크.
 
 ---
@@ -119,15 +119,15 @@ sequenceDiagram
 
 | 데이터 | JPyRust p50 | Python HTTP 서버 p50 |
 | --- | --- | --- |
-| 16B | 10.8µs | 68.0µs |
-| 64KB | 26.7µs | 99.6µs |
-| 1MB | 150.3µs | 615.4µs |
+| 16B | 10.7µs | 65.3µs |
+| 64KB | 16.1µs | 89.6µs |
+| 1MB | 79.0µs | 974.9µs |
 
-Java 스레드 4개에서 CPU를 쓰는 Python 호출: 워커 1개 초당 292건, `workers(4)` 930건, 스레드 방식 Python HTTP 서버 247~283건.
+Java 스레드 4개에서 CPU를 쓰는 Python 호출: 워커 1개 초당 290건, `workers(4)` 875건, 스레드 방식 Python HTTP 서버 287~288건.
 
-float32 값 1,000,000개 배열을 numpy로 처리해 돌려받는 데 `NDArray`는 0.92ms, HTTP로 JSON을 주고받으면 170ms가 걸립니다(185배).
+float32 값 1,000,000개 배열을 numpy로 처리해 돌려받는 데 `NDArray`는 0.65ms, HTTP로 JSON을 주고받으면 152ms가 걸립니다(234배).
 
-> *Apple M5, OpenJDK 17, CPython 3.11.18, 2026-11-27. `./gradlew :benchmarks:jmh`로 직접 재현할 수 있습니다.*
+> *Apple M5, OpenJDK 17, CPython 3.11.18, 2026-12-05. `./gradlew :benchmarks:jmh`로 직접 재현할 수 있습니다.*
 
 ---
 
