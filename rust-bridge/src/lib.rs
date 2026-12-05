@@ -1,10 +1,11 @@
-use jni::objects::{JByteBuffer, JObject, JString, JValue};
+use jni::objects::{JByteArray, JObject, JString, JValue};
 use jni::refs::Weak;
 use jni::strings::JNIString;
-use jni::sys::{jbyteArray, jint, jlong};
+use jni::sys::{jbyteArray, jlong};
 use jni::{jni_sig, jni_str, Env, EnvUnowned, JavaVM, Outcome};
 use std::fs::File;
 use std::io::{Read, Write, BufRead, BufReader, BufWriter};
+use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::process::{Command, Child, Stdio, ChildStdin};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -331,7 +332,7 @@ impl BridgeState {
         result
     }
 
-    fn stream_start(&self, task_type: &str, request_id: &str, metadata: &str, data: &[u8]) -> Result<(), Failure> {
+    fn stream_start(&self, task_type: &str, request_id: &str, metadata: &str, data: &dyn Input) -> Result<(), Failure> {
         let mut session = self.lock_session();
         if session.stream.is_some() {
             return Err("A stream is already open on this worker".into());
@@ -356,7 +357,7 @@ impl BridgeState {
         }
         if output_capacity.is_none() {
             let input_file = format!("{}/input_{}.dat", self.work_dir, request_id);
-            write_data_file(&input_file, data)
+            write_data_file(&input_file, &data.to_vec()?)
                 .map_err(|e| Failure::from(format!("Failed to write input file {}: {}", input_file, e)))?;
         }
         let command = format!("STREAM {} {} {}\n", task_type, request_id, command_metadata);
@@ -490,14 +491,25 @@ impl BridgeState {
         Ok(response)
     }
 
-    fn execute_task(&self, task_type: &str, request_id: &str, metadata: &str, data: &[u8]) -> Result<Vec<u8>, Failure> {
+    /// Runs a task and hands its output to `output` while it is still in shared memory, so the caller copies it once.
+    fn execute_task<R>(
+        &self,
+        task_type: &str,
+        request_id: &str,
+        metadata: &str,
+        data: &dyn Input,
+        output: impl FnOnce(&[u8]) -> Result<R, Failure>,
+    ) -> Result<R, Failure> {
         let mut session = self.lock_session();
         if session.stream.is_some() {
             return Err("A stream is open on this worker; close it before calling another task".into());
         }
         if !session.shm_disabled {
             match self.execute_shm(&mut session, task_type, request_id, metadata, data) {
-                Ok(output) => return Ok(output),
+                Ok(ShmOutput::InShm(length)) => {
+                    return output(unsafe { &session.output.as_ref().unwrap().shm.as_slice()[..length] });
+                }
+                Ok(ShmOutput::Owned(bytes)) => return output(&bytes),
                 Err(ShmFailure::TooLarge) => {}
                 Err(ShmFailure::Unavailable(reason)) => {
                     self.log_to_java("WARN", &format!("[IPC] Shared memory unavailable ({}), using files", reason));
@@ -507,7 +519,8 @@ impl BridgeState {
                 Err(ShmFailure::Other(msg)) => return Err(msg.into()),
             }
         }
-        self.execute_file(&mut session, task_type, request_id, metadata, data)
+        let bytes = self.execute_file(&mut session, task_type, request_id, metadata, data)?;
+        output(&bytes)
     }
 
     fn reserve(&self, session: &mut Session, input: bool, needed: usize) -> Result<(), ShmFailure> {
@@ -537,8 +550,8 @@ impl BridgeState {
         task_type: &str,
         request_id: &str,
         metadata: &str,
-        data: &[u8],
-    ) -> Result<Vec<u8>, ShmFailure> {
+        data: &dyn Input,
+    ) -> Result<ShmOutput, ShmFailure> {
         let (shm_metadata, output_capacity) = self.prepare_shm(session, metadata, data)?;
 
         let response = match self.send(session, task_type, request_id, &shm_metadata) {
@@ -556,6 +569,7 @@ impl BridgeState {
             }
             let output_file = format!("{}/output_{}.dat", self.work_dir, request_id);
             let result = read_data_file(&output_file)
+                .map(ShmOutput::Owned)
                 .map_err(|e| ShmFailure::Other(format!("Failed to read output file {}: {}", output_file, e)));
             let _ = std::fs::remove_file(&output_file);
             return result;
@@ -566,11 +580,11 @@ impl BridgeState {
                 length, output_capacity
             )));
         }
-        Ok(unsafe { session.output.as_ref().unwrap().shm.as_slice()[..length].to_vec() })
+        Ok(ShmOutput::InShm(length))
     }
 
-    fn prepare_shm(&self, session: &mut Session, metadata: &str, data: &[u8]) -> Result<(String, usize), ShmFailure> {
-        self.reserve(session, true, data.len().max(1))?;
+    fn prepare_shm(&self, session: &mut Session, metadata: &str, data: &dyn Input) -> Result<(String, usize), ShmFailure> {
+        self.reserve(session, true, data.size().max(1))?;
         let wanted = session.wanted_output.max(INITIAL_SHM_SIZE);
         if let Err(ShmFailure::TooLarge) = self.reserve(session, false, wanted) {
             session.wanted_output = 0;
@@ -578,12 +592,13 @@ impl BridgeState {
         }
 
         let input = session.input.as_mut().unwrap();
-        unsafe { input.shm.as_slice_mut()[..data.len()].copy_from_slice(data) };
+        data.copy_to(unsafe { &mut input.shm.as_slice_mut()[..data.size()] })
+            .map_err(|e| ShmFailure::Other(e.message))?;
         let output = session.output.as_ref().unwrap();
         let shm_metadata = format!(
             "SHMEM {} {} {} {} {}",
             input.name,
-            data.len(),
+            data.size(),
             output.name,
             output.capacity,
             metadata
@@ -597,12 +612,12 @@ impl BridgeState {
         task_type: &str,
         request_id: &str,
         metadata: &str,
-        data: &[u8],
+        data: &dyn Input,
     ) -> Result<Vec<u8>, Failure> {
         let input_file = format!("{}/input_{}.dat", self.work_dir, request_id);
         let output_file = format!("{}/output_{}.dat", self.work_dir, request_id);
 
-        let result = write_data_file(&input_file, data)
+        let result = write_data_file(&input_file, &data.to_vec()?)
             .map_err(|e| Failure::from(format!("Failed to write input file {}: {}", input_file, e)))
             .and_then(|_| self.send(session, task_type, request_id, metadata).map_err(DaemonError::into_failure))
             .and_then(|_| {
@@ -613,6 +628,12 @@ impl BridgeState {
         cleanup_files(&input_file, &output_file);
         result
     }
+}
+
+/// Where a finished task's output is: still in the output shared memory (its length), or read from a file.
+enum ShmOutput {
+    InShm(usize),
+    Owned(Vec<u8>),
 }
 
 enum ShmFailure {
@@ -791,8 +812,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_executeTask<'local>(
     task_type: JString<'local>,
     request_id: JString<'local>,
     metadata: JString<'local>,
-    input_data: JByteBuffer<'local>,
-    input_length: jint,
+    input_data: JByteArray<'local>,
 ) -> jbyteArray {
     run_jni(&mut env, std::ptr::null_mut(), |env| {
         let state = get_state(env, &obj)?;
@@ -801,10 +821,13 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_executeTask<'local>(
         let request_id_str = get_rust_string(env, &request_id)?;
         let metadata_str = get_rust_string(env, &metadata)?;
 
-        let data = direct_buffer_slice(env, &input_data, input_length)?;
-        let output = state.execute_task(&task_type_str, &request_id_str, &metadata_str, data)?;
-        let array = env.byte_array_from_slice(&output).map_err(jerr)?;
-        Ok(array.into_raw())
+        // The input is read from the Java array and the output array is created from the shared memory, one
+        // after the other, so both can borrow the environment.
+        let env = RefCell::new(env);
+        let data = JavaBytes::new(&env, &input_data)?;
+        state.execute_task(&task_type_str, &request_id_str, &metadata_str, &data, |output| {
+            Ok(env.borrow_mut().byte_array_from_slice(output).map_err(jerr)?.into_raw())
+        })
     })
 }
 
@@ -815,16 +838,16 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_streamStart<'local>(
     task_type: JString<'local>,
     request_id: JString<'local>,
     metadata: JString<'local>,
-    input_data: JByteBuffer<'local>,
-    input_length: jint,
+    input_data: JByteArray<'local>,
 ) {
     run_jni(&mut env, (), |env| {
         let state = get_state(env, &obj)?;
         let task_type_str = get_rust_string(env, &task_type)?;
         let request_id_str = get_rust_string(env, &request_id)?;
         let metadata_str = get_rust_string(env, &metadata)?;
-        let data = direct_buffer_slice(env, &input_data, input_length)?;
-        state.stream_start(&task_type_str, &request_id_str, &metadata_str, data)
+        let env = RefCell::new(env);
+        let data = JavaBytes::new(&env, &input_data)?;
+        state.stream_start(&task_type_str, &request_id_str, &metadata_str, &data)
     })
 }
 
@@ -853,19 +876,56 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_streamCancel<'local>(
     })
 }
 
-fn direct_buffer_slice<'a>(env: &mut Env, input_data: &JByteBuffer, input_length: jint) -> Result<&'a [u8], Failure> {
-    let capacity = env
-        .get_direct_buffer_capacity(input_data)
-        .map_err(|e| format!("Input must be a direct ByteBuffer ({})", e))?;
-    if input_length < 0 || input_length as usize > capacity {
-        return Err(format!("Invalid input length {} for buffer capacity {}", input_length, capacity).into());
+/// Task input, copied once from where it lives into shared memory or a file.
+trait Input {
+    fn size(&self) -> usize;
+    fn copy_to(&self, dst: &mut [u8]) -> Result<(), Failure>;
+
+    fn to_vec(&self) -> Result<Vec<u8>, Failure> {
+        let mut bytes = vec![0; self.size()];
+        self.copy_to(&mut bytes)?;
+        Ok(bytes)
     }
-    let length = input_length as usize;
-    if length == 0 {
-        return Ok(&[][..]);
+}
+
+impl Input for [u8] {
+    fn size(&self) -> usize {
+        self.len()
     }
-    let buffer_ptr = env.get_direct_buffer_address(input_data).map_err(jerr)?;
-    Ok(unsafe { std::slice::from_raw_parts(buffer_ptr, length) })
+
+    fn copy_to(&self, dst: &mut [u8]) -> Result<(), Failure> {
+        dst.copy_from_slice(self);
+        Ok(())
+    }
+}
+
+/// A Java `byte[]`, read with GetByteArrayRegion straight into the destination.
+struct JavaBytes<'a, 'e, 'local> {
+    env: &'a RefCell<&'e mut Env<'local>>,
+    array: &'a JByteArray<'local>,
+    size: usize,
+}
+
+impl<'a, 'e, 'local> JavaBytes<'a, 'e, 'local> {
+    fn new(env: &'a RefCell<&'e mut Env<'local>>, array: &'a JByteArray<'local>) -> Result<Self, Failure> {
+        let size = array.len(&env.borrow()).map_err(jerr)?;
+        Ok(JavaBytes { env, array, size })
+    }
+}
+
+impl Input for JavaBytes<'_, '_, '_> {
+    fn size(&self) -> usize {
+        self.size
+    }
+
+    fn copy_to(&self, dst: &mut [u8]) -> Result<(), Failure> {
+        if dst.is_empty() {
+            return Ok(());
+        }
+        // jbyte is i8: same size and alignment as u8.
+        let dst = unsafe { std::slice::from_raw_parts_mut(dst.as_mut_ptr() as *mut jni::sys::jbyte, dst.len()) };
+        self.array.get_region(&self.env.borrow(), 0, dst).map_err(|e| jerr(e).into())
+    }
 }
 
 #[no_mangle]

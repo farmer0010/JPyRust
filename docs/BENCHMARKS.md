@@ -4,33 +4,33 @@ JPyRust is compared with the alternative most teams would otherwise run: a persi
 
 ## Results
 
-Apple M5 (10 cores), macOS, OpenJDK 17.0.18, CPython 3.11.18, JMH 1.36, 2026-11-27.
+Apple M5 (10 cores), macOS, OpenJDK 17.0.18, CPython 3.11.18, JMH 1.36, 2026-12-05.
 
 **Round-trip latency, one caller** (`CallLatencyBenchmark`, echo of `size` bytes, sample mode)
 
 | Payload | JPyRust p50 / p99 | Python HTTP server p50 / p99 | JPyRust is |
 | --- | --- | --- | --- |
-| 16 B | 10.8 / 18.8 µs | 68.0 / 144.6 µs | 6.3× faster |
-| 64 KB | 26.7 / 38.6 µs | 99.6 / 164.1 µs | 3.7× faster |
-| 1 MB | 150.3 / 207.6 µs | 615.4 / 938.0 µs | 4.1× faster |
+| 16 B | 10.7 / 17.4 µs | 65.3 / 77.8 µs | 6.1× faster |
+| 64 KB | 16.1 / 21.8 µs | 89.6 / 108.2 µs | 5.6× faster |
+| 1 MB | 79.0 / 103.0 µs | 974.9 / 1156.1 µs | 12.3× faster |
 
 **CPU-bound throughput, four Java threads** (`ParallelThroughputBenchmark`, a pure-Python loop of 200,000 iterations per call, about 3.4 ms)
 
 | Setup | Calls per second |
 | --- | --- |
-| JPyRust, `workers(1)` | 292 ± 24 |
-| JPyRust, `workers(4)` | 930 ± 43 |
-| Python `ThreadingHTTPServer` (one process, threads) | 247 ± 44 with the `workers=1` run, 283 ± 27 with the `workers=4` run |
+| JPyRust, `workers(1)` | 290 ± 62 |
+| JPyRust, `workers(4)` | 875 ± 126 |
+| Python `ThreadingHTTPServer` (one process, threads) | 287 ± 1 with the `workers=1` run, 288 ± 1 with the `workers=4` run |
 
-The HTTP server has one process, so its threads share one GIL and four callers get about one core of Python. `workers(4)` runs four Python processes and scales 3.2× on four callers.
+The HTTP server has one process, so its threads share one GIL and four callers get about one core of Python. `workers(4)` runs four Python processes and scales 3.0× on four callers.
 
-**Arrays, one caller** (`ArrayBenchmark`, a float32 array multiplied by 2 in numpy and returned, measured from Java `float[]` to Java `float[]`, 2026-11-28)
+**Arrays, one caller** (`ArrayBenchmark`, a float32 array multiplied by 2 in numpy and returned, measured from Java `float[]` to Java `float[]`, 2026-12-05)
 
 | Values | JPyRust `NDArray` p50 / p99 | Python HTTP server with JSON p50 / p99 | JPyRust is |
 | --- | --- | --- | --- |
-| 1,000 | 22.1 / 62.8 µs | 222.5 / 281.6 µs | 10× faster |
-| 100,000 | 106.4 / 144.6 µs | 16.0 / 18.4 ms | 151× faster |
-| 1,000,000 | 0.92 / 1.44 ms | 170.1 / 210.5 ms | 185× faster |
+| 1,000 | 25.7 / 46.6 µs | 204.8 / 224.3 µs | 8× faster |
+| 100,000 | 84.9 / 111.2 µs | 14.5 / 15.0 ms | 171× faster |
+| 1,000,000 | 0.65 / 1.12 ms | 151.5 / 154.4 ms | 234× faster |
 
 JSON is how arrays usually cross an HTTP boundary between Java and Python: the Java side writes and parses text, the Python side runs `json.loads`, `numpy.array` and `tolist`. `NDArray` sends the raw little-endian values with a 64-byte `.npy` header, so the cost stays close to copying the bytes.
 

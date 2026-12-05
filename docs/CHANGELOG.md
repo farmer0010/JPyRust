@@ -1,5 +1,9 @@
 # Changelog
 
+* **Unreleased**
+    * **Performance:** Each call copies its input and output once instead of twice on the Java side. The native bridge reads the `byte[]` straight into shared memory (no temporary direct buffer) and builds the result array straight from shared memory. On an Apple M5 a 1 MB round trip drops from 151 µs to 80 µs and 64 KB from 27 µs to 16 µs (p50); 16 B calls are unchanged.
+    * **Fix:** Calls from virtual threads (Java 21+) no longer pin their carrier thread while Python runs. `call`, `callAsync`, `callStream` and everything built on them wait for the worker on a platform thread, and streams use locks instead of `synchronized` (which pins on Java 21–23). Before, a few slow tasks could stall every other virtual thread, for example with `spring.threads.virtual.enabled=true`.
+
 * **v3.0.1**
     * **Performance:** The native libraries are built with link-time optimization, one codegen unit and stripped symbols: each is 33–43% smaller (Windows 9%), and the JAR goes from 2.7 MB to 2.2 MB. Benchmarks are unchanged.
 
