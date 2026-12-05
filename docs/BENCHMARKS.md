@@ -62,7 +62,7 @@ python benchmarks/compare.py BASE_DIR HEAD_DIR --threshold 0.30   # each directo
 
 | Item | Size |
 | --- | --- |
-| JAR, five platforms | 1.6 MB |
+| JAR, seven platforms | 2.2 MB |
 | Core venv | 20 MB, plus the 26 MB downloaded interpreter shared by all instances |
 | Idle Python worker (RSS) | 22 MB |
 | First `initialize()`, empty requirements, interpreter already cached | about 1.1 s |

@@ -1,6 +1,6 @@
 # 🚀 JPyRust: Python 서비스 없이 Java에서 CPython 호출
 
-> **1.6MB JAR 하나로 끝납니다. Python은 JVM이 관리하는 워커 프로세스에서 돌고, 첫 실행 때 스스로 설치되며, 죽어도 JVM은 멈추지 않습니다.**
+> **2.2MB JAR 하나로 끝납니다. Python은 JVM이 관리하는 워커 프로세스에서 돌고, 첫 실행 때 스스로 설치되며, 죽어도 JVM은 멈추지 않습니다.**
 
 [![Build Status](https://img.shields.io/github/actions/workflow/status/farmer0010/JPyRust/build.yml?style=flat-square&logo=github&label=Build)](https://github.com/farmer0010/JPyRust/actions)
 [![Release](https://img.shields.io/github/v/release/farmer0010/JPyRust?style=flat-square&color=blue&label=Release)](https://jitpack.io/#farmer0010/JPyRust)
@@ -33,7 +33,7 @@
 
 | | JPyRust | 같은 프로세스 방식 (Jep, Pemja, GraalPy) | Python HTTP 서비스 |
 | --- | --- | --- | --- |
-| 배포 | JAR 하나 (1.6MB) | JAR + 서버마다 Python과 네이티브 빌드 (GraalPy는 JAR만 ~160MB) | 서비스를 하나 더 운영 |
+| 배포 | JAR 하나 (2.2MB) | JAR + 서버마다 Python과 네이티브 빌드 (GraalPy는 JAR만 ~160MB) | 서비스를 하나 더 운영 |
 | Python이 죽거나 멈추면 | 워커만 재시작, JVM은 계속 동작 | 네이티브 크래시는 JVM까지 종료, 멈추면 호출 스레드가 막힘 | 서비스가 따로 재시작 |
 | CPU를 쓰는 Python을 N코어로 | `workers(n)` 프로세스 | JVM당 GIL 하나 | 서버 프로세스 여러 개 |
 | 호출 지연, 16B 왕복 | p50 10.8µs | 가장 낮음 (IPC 없음) | p50 68µs (루프백) |

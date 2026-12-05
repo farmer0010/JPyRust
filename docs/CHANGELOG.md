@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Performance:** The native libraries are built with link-time optimization, one codegen unit and stripped symbols: each is 33–43% smaller (Windows 9%), and the JAR goes from 2.7 MB to 2.2 MB. Benchmarks are unchanged.
+
 * **v3.0.0**
     * **Upgrading from 2.x** — read these first (details in [Migrating to 3.0.0](COMPATIBILITY.md#migrating-to-300)):
         * **Python 3.11–3.12 use the 3.13+ pins.** The core requirements and the built-in extras pin `numpy` 2.3.5, torch 2.14.1, `pandas` 3.1.2 and current releases on every Python version, instead of `numpy` 1.26.4 and torch 2.2 on 3.11–3.12. Check tasks that run on 3.11–3.12 against `numpy` 2, torch 2.14 and `pandas` 3. Each instance reinstalls on its first `initialize()` after the upgrade.
