@@ -27,7 +27,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `requirements(Path file)` | bundled `requirements.txt` (`numpy`) | pip requirements for the worker environment. A change re-runs `pip install` on the next `initialize()`. |
 | `extras(String... names)` | none | Adds built-in task bundles: `vision` (YOLO, EDGE_DETECT), `audio` (WHISPER), `ml` (NLP_TEXTBLOB, REGRESSION), `llm` (LLM). Their requirements are appended. Unknown names throw `IllegalArgumentException`. |
 | `moduleDir(Path dir)` | none | Every `*.py` in the directory is imported at worker start. Can be called more than once. |
-| `pythonVersion(String version)` | `"3.11"` | CPython to download: `"3.11"`, `"3.12"`, `"3.13"` or `"3.14"`. A change rebuilds the venv on the next `initialize()`. The built-in extras install on all four: torch 2.2 on 3.11–3.12, torch 2.14 on 3.13–3.14. |
+| `pythonVersion(String version)` | `"3.11"` | CPython to download: `"3.11"`, `"3.12"`, `"3.13"` or `"3.14"`. A change rebuilds the venv on the next `initialize()`. The built-in extras install on all four with the same pins (torch 2.14). |
 | `python(Path interpreter)` | downloaded CPython | Builds the venv from an existing interpreter (`--system-site-packages`) instead of downloading one. Overrides `pythonVersion`. |
 | `workers(int count)` | 1 | Number of Python processes. Calls from different threads run in parallel, one per process. |
 | `devices(String... devices)` | none | One worker per entry, each pinned to a device: `"cuda:N"` sets `CUDA_VISIBLE_DEVICES=N` for that worker (the task always sees `cuda:0`), `"mps"` runs on the Apple Silicon GPU (repeat it for several workers sharing that GPU), `"cpu"` hides every GPU. Replaces `workers(n)`; the later of the two calls wins. |
@@ -221,7 +221,7 @@ try (Stream<String> pieces = bridge.callStream("LLM",
 * Pieces arrive as the model produces them. Closing the stream stops generation at the next token, so a client that disconnects frees the GPU.
 * Each worker holds its own copy of the model and answers one request at a time; `workers(n)` or `devices(...)` serve requests in parallel at n times the memory. The task timeout applies to the time between pieces.
 * If the model is not set or fails to load, `LLM` throws `TaskFailedException` with the reason. Models download into the Hugging Face cache (`HF_HOME`) on first use, within the startup timeout.
-* It runs on `transformers` 4.57 with the extras' torch (2.2 on Python 3.11–3.12, 2.14 on 3.13–3.14). Engines with continuous batching such as vLLM are not included.
+* It runs on `transformers` 4.57 with the extras' torch 2.14. Engines with continuous batching such as vLLM are not included.
 
 ## Python side
 
@@ -300,8 +300,8 @@ The same feature registers interfaces passed to `proxy(...)` for reflection and 
 The JPyRust JAR is runnable. Download `jpyrust-<version>.jar` from Maven Central or a GitHub Release.
 
 ```bash
-java -jar jpyrust-2.5.0.jar doctor
-java -jar jpyrust-2.5.0.jar setup --instance detector --torch auto --extras vision --python-version 3.11
+java -jar jpyrust-3.0.0.jar doctor
+java -jar jpyrust-3.0.0.jar setup --instance detector --torch auto --extras vision --python-version 3.11
 ```
 
 | Command | Does |

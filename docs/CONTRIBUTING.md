@@ -7,7 +7,7 @@ Thanks for helping out. Issues and pull requests in English or Korean are both w
 | Directory | What it is |
 | --- | --- |
 | `rust-bridge/` | JNI native library (`cdylib`): spawns the Python daemon, creates shared memory, relays tasks |
-| `java-api/` | The published Java library (`JPyRustBridge`, `NativeLoader`) and bundled native binaries |
+| `java-api/` | The published Java library (`JPyRustBridge`, `com.jpyrust.internal`) and bundled native binaries |
 | `python-core/` | `ai_worker.py` (the daemon) and its tests |
 | `demo-web/` | Spring Boot demo app that uses `java-api` |
 | `test-fixtures/`, `baseline/` | Inputs and recorded outputs for manual YOLO/Whisper regression checks |

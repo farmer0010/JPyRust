@@ -1,8 +1,14 @@
 # 변경 이력
 
+* **v3.0.0**
+    * **2.x에서 올릴 때** — 먼저 읽어 주세요(자세한 내용은 [3.0.0으로 옮기기](COMPATIBILITY.md#migrating-to-300)):
+        * **Python 3.11~3.12도 3.13+ 고정 버전을 씁니다.** 기본 의존성과 내장 extras가 모든 Python 버전에서 `numpy` 2.3.5, torch 2.14.1, `pandas` 3.1.2와 최신 패키지로 고정됩니다. 3.11~3.12에서 쓰던 `numpy` 1.26.4, torch 2.2는 더 이상 쓰지 않습니다. 3.11~3.12에서 도는 작업 코드를 `numpy` 2, torch 2.14, `pandas` 3에서 확인하세요. 업그레이드 뒤 첫 `initialize()`에서 인스턴스가 다시 설치됩니다.
+        * **내부 클래스를 공개 API에서 뺐습니다.** `NativeLoader`와 `JPyRustCli`는 `com.jpyrust.internal`로 옮겼고, `TaskProxy`는 public이 아닙니다(대신 `TaskCalls.proxy(type, calls)` 사용). 빈 클래스 `JPyRust`는 지웠습니다. `java -jar jpyrust.jar doctor` / `setup` / `version`은 그대로 동작합니다.
+        * **JAR이 이름 있는 모듈이 됐습니다.** `module com.jpyrust`는 `com.jpyrust`만 export하고 `java.net.http`를 requires합니다. OpenTelemetry와 GraalVM SDK는 선택입니다. 클래스패스에서는 달라지는 것이 없습니다.
+
 * **v2.5.0**
     * **기능:** `TaskCalls`로 직접 정한 호출 경로 위에 `proxy(...)` 방식의 인터페이스를 만들 수 있습니다. `call`, `callAsync`, `callStream`을 구현해 `TaskCalls.proxy(type, calls)`에 넘기면 됩니다. `JPyRustBridge`와 Spring starter의 `JPyRustTemplate`이 이를 구현하고, `JPyRustTemplate.proxy(...)`도 이제 이것을 씁니다. `TaskProxy.create(type, calls)`를 대신합니다.
-    * **지원 중단 예정:** 내부용인 `NativeLoader`, `JPyRustCli`, `TaskProxy`(대신 `TaskCalls` 사용)와 빈 클래스 `JPyRust`를 제거 예정으로 표시했습니다. 3.0.0에서 `com.jpyrust.internal`로 옮깁니다(`JPyRust`는 삭제). 3.0.0에서는 Python 3.11~3.12도 3.13 이상과 같은 고정 버전(torch 2.14, `numpy` 2.3, `pandas` 3)을 씁니다. 자세한 내용은 [Planned for 3.0.0](COMPATIBILITY.md#planned-for-300)을 보세요.
+    * **지원 중단 예정:** 내부용인 `NativeLoader`, `JPyRustCli`, `TaskProxy`(대신 `TaskCalls` 사용)와 빈 클래스 `JPyRust`를 제거 예정으로 표시했습니다. 3.0.0에서 `com.jpyrust.internal`로 옮깁니다(`JPyRust`는 삭제). 3.0.0에서는 Python 3.11~3.12도 3.13 이상과 같은 고정 버전(torch 2.14, `numpy` 2.3, `pandas` 3)을 씁니다. 자세한 내용은 [Planned for 3.0.0](COMPATIBILITY.md#migrating-to-300)을 보세요.
     * **수정:** GPU 메모리 부족을 네이티브 브리지의 메시지 매칭이 아니라 Python 예외 타입(`torch.OutOfMemoryError`, `torch.cuda.OutOfMemoryError`)으로 판별합니다. torch가 메시지 문구를 바꿔도 `GpuOutOfMemoryException`과 워커 재시작이 그대로 일어납니다. `MPS backend out of memory`라고 나오는 MPS의 `RuntimeError`도 지금처럼 메모리 부족으로 봅니다. 예외 메시지는 바뀌지 않습니다.
     * **기능:** GraalVM native image에서 `proxy(...)`에 넘기는 인터페이스에 `@Task` 메서드가 있으면 자동으로 등록되어, 애플리케이션이 리플렉션·프록시 항목을 따로 적지 않아도 됩니다. JAR에 든 빌드 시점 feature(`native-image.properties`의 `--features`)가 이전에 `reachability-metadata.json`에 적혀 있던 브리지의 JNI 접근도 등록합니다. `@Task`가 없는 인터페이스는 지금처럼 애플리케이션이 등록합니다. native image는 GraalVM for JDK 23 이상이 필요하며, CI는 예제를 GraalVM 23으로도 빌드합니다. GraalVM Gradle 플러그인으로 그 라인의 최신 릴리스가 아닌 GraalVM을 쓰면 플러그인의 메타데이터 저장소를 꺼야 합니다([API.md](API.md#graalvm-native-image) 참고).
     * **수정:** `close()`가 Python 워커를 바로 죽이지 않고 스스로 끝나게 합니다(stdin을 닫고, 3초 뒤에도 남아 있을 때만 종료시킴). Python이 쥐고 있던 자원을 정리하므로, 모델을 내려받을 때 `tqdm`처럼 `multiprocessing` 락을 쓴 워커를 닫은 뒤 나오던 `resource_tracker: There appear to be 1 leaked semaphore objects` 경고가 더 이상 나오지 않습니다. 시간 초과, 크래시, GPU 메모리 부족 뒤의 재시작은 지금처럼 워커를 바로 종료시킵니다.
