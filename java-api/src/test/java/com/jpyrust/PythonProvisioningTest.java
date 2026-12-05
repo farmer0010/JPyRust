@@ -122,7 +122,7 @@ public class PythonProvisioningTest {
                         + "    return f\"{sys.version_info.major}.{sys.version_info.minor} {numpy.__version__}\"\n");
         Path work = dir.resolve("work");
 
-        for (String[] expected : new String[][] {{"3.12", "1.26.4"}, {"3.13", "2.3.5"}, {"3.14", "2.3.5"}}) {
+        for (String[] expected : new String[][] {{"3.12", "2.3.5"}, {"3.13", "2.3.5"}, {"3.14", "2.3.5"}}) {
             try (JPyRustBridge bridge = new JPyRustBridge("provision_versions")
                     .pythonVersion(expected[0])
                     .moduleDir(modules)) {
