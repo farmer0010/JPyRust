@@ -51,6 +51,8 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 
 Task names are case-insensitive. Input and output have no fixed size limit: data goes through shared memory up to 256 MB (less on Linux if `/dev/shm` is small) and through files beyond that.
 
+All calls can be made from virtual threads (Java 21+). A call from a virtual thread waits for Python on a platform thread, so it does not hold its carrier thread while the task runs; with `spring.threads.virtual.enabled=true`, slow tasks do not stall other requests.
+
 ## Streaming
 
 A task that `yield`s produces a stream. `callStream` returns a `java.util.stream.Stream` whose elements are the yielded values, delivered as the task produces them.
