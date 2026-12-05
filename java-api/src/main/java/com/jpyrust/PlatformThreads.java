@@ -1,8 +1,5 @@
 package com.jpyrust;
 
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -16,8 +13,6 @@ import java.util.function.Supplier;
  * which releases its carrier.
  */
 final class PlatformThreads {
-
-    private static final MethodHandle IS_VIRTUAL = isVirtualHandle();
 
     private static final ExecutorService EXECUTOR = Executors.newCachedThreadPool(runnable -> {
         Thread thread = new Thread(runnable, "jpyrust-native");
@@ -60,22 +55,13 @@ final class PlatformThreads {
         }
     }
 
+    /**
+     * {@code Thread.isVirtual()} is Java 21+ and this library targets 17. Looking it up reflectively would need
+     * native-image metadata that the Java 17 build cannot describe, so this checks the class instead: every virtual
+     * thread is a {@code java.lang.VirtualThread}, or a {@code BoundVirtualThread} where the JVM cannot unmount them.
+     */
     static boolean isVirtual(Thread thread) {
-        if (IS_VIRTUAL == null) {
-            return false;
-        }
-        try {
-            return (boolean) IS_VIRTUAL.invokeExact(thread);
-        } catch (Throwable e) {
-            return false;
-        }
-    }
-
-    private static MethodHandle isVirtualHandle() {
-        try {
-            return MethodHandles.publicLookup().findVirtual(Thread.class, "isVirtual", MethodType.methodType(boolean.class));
-        } catch (ReflectiveOperationException e) {
-            return null; // Java 17-20: no virtual threads
-        }
+        String type = thread.getClass().getName();
+        return type.equals("java.lang.VirtualThread") || type.equals("java.lang.ThreadBuilders$BoundVirtualThread");
     }
 }
