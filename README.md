@@ -1,6 +1,6 @@
 # 🚀 JPyRust: Call CPython from Java, without a Python service
 
-> **One 1.6 MB JAR. Python runs in worker processes the JVM manages, provisions itself on first run, and can crash without taking the JVM down.**
+> **One 2.2 MB JAR. Python runs in worker processes the JVM manages, provisions itself on first run, and can crash without taking the JVM down.**
 
 [![Build Status](https://img.shields.io/github/actions/workflow/status/farmer0010/JPyRust/build.yml?style=flat-square&logo=github&label=Build)](https://github.com/farmer0010/JPyRust/actions)
 [![Release](https://img.shields.io/github/v/release/farmer0010/JPyRust?style=flat-square&color=blue&label=Release)](https://jitpack.io/#farmer0010/JPyRust)
@@ -33,7 +33,7 @@
 
 | | JPyRust | In-process (Jep, Pemja, GraalPy) | Python HTTP service |
 | --- | --- | --- | --- |
-| Deploy | One JAR (1.6 MB) | JAR + Python and native build per host (GraalPy: ~160 MB of JARs) | A second service to run |
+| Deploy | One JAR (2.2 MB) | JAR + Python and native build per host (GraalPy: ~160 MB of JARs) | A second service to run |
 | Python crash or hang | Worker restarted, JVM keeps running | A native crash takes the JVM down; a hang blocks the caller | Service restarts separately |
 | CPU-bound Python on N cores | `workers(n)` processes | One GIL per JVM | Several server processes |
 | Call latency, 16 B round trip | 10.8 µs p50 | lowest (no IPC) | 68 µs p50 (loopback) |
