@@ -1,4 +1,4 @@
-package com.jpyrust;
+package com.jpyrust.internal;
 
 import java.net.ProxySelector;
 import java.net.URI;
@@ -15,12 +15,12 @@ import java.util.function.BiPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-final class TorchBuilds {
+public final class TorchBuilds {
 
-    static final String DEFAULT = "default";
-    static final String AUTO = "auto";
-    static final String CPU = "cpu";
-    static final String INDEX = "https://download.pytorch.org/whl/";
+    public static final String DEFAULT = "default";
+    public static final String AUTO = "auto";
+    public static final String CPU = "cpu";
+    public static final String INDEX = "https://download.pytorch.org/whl/";
 
     private static final List<String> CUDA_BUILDS = List.of("cu132", "cu130", "cu129", "cu128", "cu126", "cu124", "cu121", "cu118");
     private static final Pattern BUILD = Pattern.compile("default|auto|cpu|cu\\d{3}|rocm\\d+(\\.\\d+)*");
@@ -33,7 +33,7 @@ final class TorchBuilds {
     private TorchBuilds() {
     }
 
-    static String validate(String build) {
+    public static String validate(String build) {
         String normalized = build.trim().toLowerCase(Locale.ROOT);
         if (!BUILD.matcher(normalized).matches()) {
             throw new IllegalArgumentException("Unknown torch build: " + build
@@ -42,7 +42,7 @@ final class TorchBuilds {
         return normalized;
     }
 
-    static List<String> torchRequirements(String requirements) {
+    public static List<String> torchRequirements(String requirements) {
         List<String> lines = new ArrayList<>();
         for (String line : requirements.split("\\R")) {
             String withoutComment = line.replaceFirst("#.*", "").trim();
@@ -53,9 +53,9 @@ final class TorchBuilds {
         return lines;
     }
 
-    // The extras pin a different torch per Python version ("torch==2.2.0; python_version < \"3.13\""). Without a
-    // known version (a custom interpreter) the first pin is used.
-    static Optional<String> pinnedTorch(List<String> torchLines, String pythonVersion) {
+    // Requirements may pin a different torch per Python version ("torch==2.2.0; python_version < \"3.13\""). Without
+    // a known version (a custom interpreter) the first pin is used.
+    public static Optional<String> pinnedTorch(List<String> torchLines, String pythonVersion) {
         for (String line : torchLines) {
             Matcher matcher = TORCH_PIN.matcher(line);
             if (matcher.find() && (pythonVersion == null || appliesTo(line, pythonVersion))) {
@@ -88,7 +88,7 @@ final class TorchBuilds {
         return matcher.find() ? Optional.of(matcher.group(1) + "." + matcher.group(2)) : Optional.empty();
     }
 
-    static String recommend(boolean mac, Optional<String> driverCuda, Optional<String> pinnedTorch,
+    public static String recommend(boolean mac, Optional<String> driverCuda, Optional<String> pinnedTorch,
             BiPredicate<String, String> published) {
         if (mac) {
             return DEFAULT;
@@ -106,7 +106,7 @@ final class TorchBuilds {
         return CPU;
     }
 
-    static Optional<String> detectDriverCuda() {
+    public static Optional<String> detectDriverCuda() {
         try {
             Process process = new ProcessBuilder("nvidia-smi").redirectErrorStream(true).start();
             String output = new String(process.getInputStream().readAllBytes());
@@ -120,7 +120,7 @@ final class TorchBuilds {
         }
     }
 
-    static int detectGpuCount() {
+    public static int detectGpuCount() {
         try {
             Process process = new ProcessBuilder("nvidia-smi", "-L").redirectErrorStream(true).start();
             String output = new String(process.getInputStream().readAllBytes());
@@ -134,7 +134,7 @@ final class TorchBuilds {
         }
     }
 
-    static Optional<String> detectAppleChip() {
+    public static Optional<String> detectAppleChip() {
         try {
             Process process = new ProcessBuilder("sysctl", "-n", "machdep.cpu.brand_string").start();
             String output = new String(process.getInputStream().readAllBytes()).trim();
@@ -152,7 +152,7 @@ final class TorchBuilds {
         return (int) nvidiaSmiList.lines().filter(line -> line.startsWith("GPU ")).count();
     }
 
-    static boolean published(String build, String torchVersion) {
+    public static boolean published(String build, String torchVersion) {
         try {
             HttpClient client = HttpClient.newBuilder()
                     .followRedirects(HttpClient.Redirect.NORMAL)

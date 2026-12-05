@@ -1,4 +1,4 @@
-package com.jpyrust;
+package com.jpyrust.internal;
 
 import java.io.*;
 import java.nio.file.*;
@@ -9,8 +9,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 
-/** @deprecated Internal; moves to {@code com.jpyrust.internal} in 3.0.0. Not meant to be called by applications. */
-@Deprecated(since = "2.5.0", forRemoval = true)
 public class NativeLoader {
 
     private static final System.Logger LOGGER = System.getLogger("com.jpyrust");
@@ -99,7 +97,7 @@ public class NativeLoader {
         return osDir.equals("linux") && isMusl() ? dir + "-musl" : dir;
     }
 
-    static boolean isMusl() {
+    public static boolean isMusl() {
         try (DirectoryStream<Path> loaders = Files.newDirectoryStream(Paths.get("/lib"), "ld-musl-*.so.1")) {
             return loaders.iterator().hasNext();
         } catch (IOException | RuntimeException e) {
@@ -107,7 +105,7 @@ public class NativeLoader {
         }
     }
 
-    static String normalizeArch(String arch) {
+    public static String normalizeArch(String arch) {
         String a = arch.toLowerCase(Locale.ROOT);
         if (a.equals("amd64") || a.equals("x86_64") || a.equals("x64")) {
             return "x86_64";

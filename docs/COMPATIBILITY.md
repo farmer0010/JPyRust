@@ -13,7 +13,7 @@
 | Windows x86_64 | Yes | `windows-latest`, with a real Python worker and the full `vision`/`audio`/`ml` install |
 | Linux musl (Alpine) x86_64 and aarch64 | Yes, detected from `/lib/ld-musl-*.so.1`; Python is the python-build-standalone musl build | `java-api` tests with a real Python worker in `alpine:3.22` on both architectures |
 | Python (downloaded) | CPython 3.11.18 (default), 3.12.16, 3.13.18 or 3.14.10 via `pythonVersion(...)`, on every OS | 3.11 in every Java test job; switching 3.12 → 3.13 → 3.14 in every Java test job |
-| Built-in extras (`vision`, `audio`, `ml`, `llm`) | Python 3.11–3.12 (torch 2.2) and 3.13–3.14 (torch 2.14); every pinned set resolves to wheels on macOS arm64, Linux x86_64/aarch64 and Windows x86_64 | 3.11, full install on Windows; 3.13 and 3.14 installed and run on Apple Silicon |
+| Built-in extras (`vision`, `audio`, `ml`, `llm`) | Python 3.11–3.14, all with torch 2.14; every pin resolves to wheels on macOS arm64, Linux x86_64/aarch64 and Windows x86_64 | 3.11, full install on Windows; 3.11–3.14 installed and run on Apple Silicon |
 | NVIDIA GPUs (`devices`, `torch`) | Linux and Windows x86_64 with an NVIDIA driver; torch builds from download.pytorch.org | Not tested: CI has no GPU runners. Device pinning, OOM handling and the `cpu` torch build are tested on CPU |
 | Python (`python(Path)`) | 3.11 tested; other CPython 3.x with `venv` and `pip` should work, and the built-in extras choose their pins from the interpreter's version | Windows job (setup-python 3.11) |
 
@@ -31,7 +31,7 @@ The public API is:
 * the task contract: `(data: bytes | numpy.ndarray, args: str)` in, `bytes`/`str`/`numpy.ndarray`/JSON-serializable out (or a generator of those for `callStream`), with arrays as NumPy `.npy` buffers,
 * the names and behavior of the built-in extras and their tasks.
 
-The wire protocol between the native library and `ai_worker.py`, the layout of `~/.jpyrust`, `NativeLoader` and `runPythonRaw` are internal and can change in any release.
+The wire protocol between the native library and `ai_worker.py`, the layout of `~/.jpyrust`, the `com.jpyrust.internal` package and `runPythonRaw` are internal and can change in any release.
 
 | Change | Version bump |
 | --- | --- |
@@ -41,30 +41,26 @@ The wire protocol between the native library and `ai_worker.py`, the layout of `
 
 Every release lists behavior changes first in [CHANGELOG.md](CHANGELOG.md). Deprecated API keeps working for at least one minor release before removal in the next major.
 
-## Planned for 3.0.0
+## Migrating to 3.0.0
 
-3.0.0 has no date yet. These changes break compatibility, so they wait for it; 2.x only announces them.
+3.0.0 takes the internal classes out of the public API and gives every Python version the same pins.
 
 ### One set of pins for every Python version
 
-The core requirements and the built-in extras pin `numpy` 1.26.4, torch 2.2 and older packages on Python 3.11–3.12, and `numpy` 2.3.5, torch 2.14.1 and current releases on 3.13+. In 3.0.0 every Python version uses the 3.13+ pins. Each of them publishes wheels (or is pure Python) for CPython 3.11 and 3.12 on macOS arm64, Linux x86_64/aarch64 and Windows x86_64.
+The core requirements and the built-in extras pin the same versions on Python 3.11–3.14: `numpy` 2.3.5, torch 2.14.1, `pandas` 3.1.2 and current releases of the other packages. 2.x pinned `numpy` 1.26.4, torch 2.2 and older packages on 3.11–3.12.
 
-On 3.11–3.12 this moves task code from `numpy` 1 to 2, torch 2.2 to 2.14 and `pandas` 2 to 3, so check your tasks against those releases first. The requirements hash changes, so each instance reinstalls on its first `initialize()` after the upgrade.
+On 3.11–3.12 this moves task code from `numpy` 1 to 2, torch 2.2 to 2.14 and `pandas` 2 to 3, so check your tasks against those releases first. The requirements hash changes, so each instance reinstalls on its first `initialize()` after the upgrade. Your own requirements files can still pin per Python version with `python_version` markers, and `torch("auto")` reads them.
 
-### Internal classes leave `com.jpyrust`
+### Internal classes leave the public API
 
-These public classes are internal and are deprecated for removal from 2.5.0. In 3.0.0 they move to `com.jpyrust.internal`.
-
-| Class | Used by | Plan |
+| Class | In 3.0.0 | Use instead |
 | --- | --- | --- |
-| `NativeLoader` | `JPyRustBridge`, `JPyRustCli` | Moves to `com.jpyrust.internal` |
-| `JPyRustCli` | the JAR's `Main-Class` (`java -jar jpyrust.jar doctor`) | Moves; the manifest follows, so the commands do not change |
-| `JPyRust` | nothing (empty class) | Removed |
-| `TaskProxy` | nothing outside `com.jpyrust` since 2.5.0 | Moves; use `TaskCalls` instead |
+| `NativeLoader` | Moved to `com.jpyrust.internal` | Nothing: `JPyRustBridge` loads the native library |
+| `JPyRustCli` | Moved to `com.jpyrust.internal`; the JAR's `Main-Class` follows | `java -jar jpyrust.jar doctor` / `setup` / `version`, unchanged |
+| `TaskProxy` | No longer public | `TaskCalls.proxy(type, calls)`; a `TaskProxy.Calls` implementation implements `TaskCalls` instead |
+| `JPyRust` | Removed | Nothing (it was empty) |
 
-`JPyRustBridge`, `NDArray`, `Task`, `Batcher`, `JPyRustTracing` and the exception classes stay. `JPyRustBridge` and the exception classes cannot move anyway: the Rust bridge reaches them by name over JNI.
+The JAR is a named module, `com.jpyrust`, that exports only `com.jpyrust`. On the module path `com.jpyrust.internal` cannot be read; on the class path its classes are public but internal and can change in any release. The module requires `java.net.http`; OpenTelemetry and the GraalVM SDK stay optional (`requires static`).
 
-`TaskCalls` replaces `TaskProxy` from 2.5.0. It has the three calls a proxy routes through (`call`, `callAsync`, `callStream` with `byte[]` input) and a static `TaskCalls.proxy(Class<T>, TaskCalls)` factory. `JPyRustBridge` and the starter's `JPyRustTemplate` implement it, so `JPyRustTemplate.proxy(type)` builds its proxy over the template's own calls with public API only and proxied calls keep the Micrometer timers. Code that calls `TaskProxy.create(type, calls)` changes to `TaskCalls.proxy(type, calls)`; a `TaskProxy.Calls` implementation already is a `TaskCalls`.
-
-The baseline of the API compatibility check moves to 3.0.0 with the release.
+`JPyRustBridge`, `NDArray`, `Task`, `TaskCalls`, `Batcher`, `JPyRustTracing` and the exception classes stay in `com.jpyrust`. `JPyRustBridge` and the exception classes cannot move anyway: the Rust bridge reaches them by name over JNI.
 

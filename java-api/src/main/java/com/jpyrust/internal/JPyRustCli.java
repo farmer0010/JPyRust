@@ -1,4 +1,7 @@
-package com.jpyrust;
+package com.jpyrust.internal;
+
+import com.jpyrust.JPyRustBridge;
+import com.jpyrust.JPyRustException;
 
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -11,9 +14,6 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-/** @deprecated Internal; moves to {@code com.jpyrust.internal} in 3.0.0. Run the commands with {@code java -jar jpyrust.jar}. */
-@Deprecated(since = "2.5.0", forRemoval = true)
-@SuppressWarnings("removal")
 public final class JPyRustCli {
 
     private static final String USAGE = String.join("\n",
@@ -79,7 +79,7 @@ public final class JPyRustCli {
         String arch = NativeLoader.normalizeArch(System.getProperty("os.arch"));
         Optional<String> cuda = TorchBuilds.detectDriverCuda();
         int gpus = cuda.isPresent() ? TorchBuilds.detectGpuCount() : 0;
-        String torch = TorchBuilds.recommend(mac, cuda, Optional.of("2.2.0"), TorchBuilds::published);
+        String torch = TorchBuilds.recommend(mac, cuda, Optional.of("2.14.1"), TorchBuilds::published);
 
         out.println("JPyRust " + version());
         out.printf("  OS        %s %s%n", os, arch);
@@ -90,7 +90,7 @@ public final class JPyRustCli {
         out.printf("  Cache     %s%n", cachedPythons());
         out.println();
         out.println("Recommended");
-        out.printf("  python-version  3.11 (3.12-3.14 also work; the built-in extras use torch 2.2 on 3.11-3.12 and torch 2.14 on 3.13+)%n");
+        out.printf("  python-version  3.11 (3.12-3.14 also work; the built-in extras use torch 2.14 on all of them)%n");
         out.printf("  torch           %s%s%n", torch, torch.equals(TorchBuilds.CPU) && !mac
                 ? " (no GPU: the CPU build skips gigabytes of CUDA libraries)" : "");
         if (gpus > 1) {

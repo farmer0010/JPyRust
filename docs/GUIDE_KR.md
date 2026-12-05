@@ -37,7 +37,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.farmer0010.JPyRust:JPyRust:v2.5.0")
+    implementation("com.github.farmer0010.JPyRust:JPyRust:v3.0.0")
 }
 ```
 

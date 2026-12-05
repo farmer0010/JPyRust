@@ -1,7 +1,5 @@
-torch==2.2.0; python_version < "3.13"
-numpy==1.26.4; python_version < "3.13"
-torch==2.14.1; python_version >= "3.13"
-numpy==2.3.5; python_version >= "3.13"
+torch==2.14.1
+numpy==2.3.5
 transformers==4.57.1
 tokenizers==0.22.2
 huggingface_hub==0.36.2

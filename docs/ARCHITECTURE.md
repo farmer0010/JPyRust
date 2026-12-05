@@ -16,7 +16,7 @@ Python (python-core/ai_worker.py, one process per worker)
 | Layer | Owns |
 | --- | --- |
 | `JPyRustBridge.java` | Provisioning (download CPython, venv, pip), the worker pool (`workers(n)`), `call` / `callAsync` / `callStream`, the exception types |
-| `NativeLoader.java` | Extracting `natives/<os>-<arch>/jpyrust.*` and the Python files from the JAR |
+| `internal/NativeLoader.java` | Extracting `natives/<os>-<arch>/jpyrust.*` and the Python files from the JAR |
 | `NDArray.java` | Typed arrays as NumPy `.npy` bytes |
 | `lib.rs` | One Python process per `BridgeState`: spawn, `READY` handshake, timeouts, restart after a crash, shared-memory buffers, the line protocol |
 | `ai_worker.py` | The daemon loop, task registry, input decoding and output encoding |
