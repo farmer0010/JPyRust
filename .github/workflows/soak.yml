@@ -1,0 +1,67 @@
+name: Soak test
+
+# Many calls with failures, worker crashes and abandoned streams, then close() under load (SoakTest).
+# Fails if file descriptors, heap, worker memory, Python processes, shared memory or temp files grow.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      calls:
+        description: Number of calls
+        default: "500000"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "rust-bridge/**"
+      - "java-api/src/main/**"
+      - "python-core/**"
+      - "java-api/src/test/java/com/jpyrust/SoakTest.java"
+      - ".github/workflows/soak.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soak-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  soak:
+    name: Soak (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Set up Java
+      uses: actions/setup-java@v6
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+        cache: 'gradle'
+
+    - name: Build the native library for this runner
+      run: make native
+
+    - name: Run the soak test
+      env:
+        JPYRUST_PROVISION_TEST: "true"
+        JPYRUST_SOAK_TEST: "true"
+        JPYRUST_SOAK_CALLS: ${{ github.event.inputs.calls || '500000' }}
+      run: ./gradlew :java-api:test --tests com.jpyrust.SoakTest --rerun --console=plain
+
+    - name: Show the measurements
+      if: always()
+      shell: bash
+      run: grep -ho "soak: [^&<]*" java-api/build/test-results/test/TEST-com.jpyrust.SoakTest.xml | tee -a "$GITHUB_STEP_SUMMARY" || true

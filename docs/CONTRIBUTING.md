@@ -44,6 +44,13 @@ To try a Rust change from Java locally, run `make native`. It builds `rust-bridg
 
 Other targets: `make jar` builds the library JAR, and `make provision-test` provisions Python from scratch into a temp directory and checks that the daemon answers (slow: it installs torch).
 
+The soak test makes many calls with failures, worker crashes and abandoned streams mixed in, then closes the bridge under load, and fails if file descriptors, heap, worker memory, Python processes, shared memory or temp files grow. It runs weekly and on pull requests that change the bridge (`.github/workflows/soak.yml`). To run it locally (100,000 calls take about 15 s on an Apple M5):
+
+```bash
+JPYRUST_PROVISION_TEST=true JPYRUST_SOAK_TEST=true JPYRUST_SOAK_CALLS=100000 \
+  ./gradlew :java-api:test --tests com.jpyrust.SoakTest --rerun
+```
+
 `make` isn't available on Windows by default; use the commands above directly.
 
 After changing `requirements.txt`, `python-core/extras/*.txt` or the Python version, re-check YOLO/Whisper output against `baseline/` as described in [`test-fixtures/README.md`](../test-fixtures/README.md).
