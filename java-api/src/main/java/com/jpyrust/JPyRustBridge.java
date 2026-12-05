@@ -28,6 +28,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -329,7 +330,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             }
             JPyRustBridge worker = idleWorkers.take();
             try {
-                return worker.executeTask(workDir, taskType, requestId, metadata, data, length);
+                return PlatformThreads.call(() -> worker.executeTask(workDir, taskType, requestId, metadata, data, length));
             } finally {
                 idleWorkers.add(worker);
             }
@@ -420,7 +421,10 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             }
             JPyRustBridge worker = idleWorkers.take();
             try {
-                worker.streamStart(taskName, java.util.UUID.randomUUID().toString(), args, buffer, length);
+                PlatformThreads.call(() -> {
+                    worker.streamStart(taskName, java.util.UUID.randomUUID().toString(), args, buffer, length);
+                    return null;
+                });
             } catch (RuntimeException e) {
                 idleWorkers.add(worker);
                 throw e;
@@ -441,6 +445,8 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
     private final class ChunkIterator implements Iterator<byte[]> {
 
+        // A lock rather than synchronized: on Java 21-23 a virtual thread blocked inside a monitor pins its carrier.
+        private final ReentrantLock lock = new ReentrantLock();
         private final StreamState state;
         private final Cleaner.Cleanable cleanable;
         private byte[] pending;
@@ -451,31 +457,46 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
 
         @Override
-        public synchronized boolean hasNext() {
-            if (pending == null && !state.finished) {
-                pending = state.withWorker(state.worker::streamNext);
-                if (pending == null) {
-                    state.finish();
-                    cleanable.clean();
+        public boolean hasNext() {
+            lock.lock();
+            try {
+                if (pending == null && !state.finished) {
+                    pending = state.withWorker(state.worker::streamNext);
+                    if (pending == null) {
+                        state.finish();
+                        cleanable.clean();
+                    }
                 }
+                return pending != null;
+            } finally {
+                lock.unlock();
             }
-            return pending != null;
         }
 
         @Override
-        public synchronized byte[] next() {
-            if (!hasNext()) {
-                throw new NoSuchElementException();
+        public byte[] next() {
+            lock.lock();
+            try {
+                if (!hasNext()) {
+                    throw new NoSuchElementException();
+                }
+                byte[] chunk = pending;
+                pending = null;
+                return chunk;
+            } finally {
+                lock.unlock();
             }
-            byte[] chunk = pending;
-            pending = null;
-            return chunk;
         }
 
-        synchronized void cancel() {
-            pending = null;
-            state.cancel();
-            cleanable.clean();
+        void cancel() {
+            lock.lock();
+            try {
+                pending = null;
+                state.cancel();
+                cleanable.clean();
+            } finally {
+                lock.unlock();
+            }
         }
     }
 
@@ -484,6 +505,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         private final JPyRustBridge worker;
         private final String taskName;
         private final Tracing.Span span;
+        private final ReentrantLock lock = new ReentrantLock();
         private volatile boolean finished;
 
         StreamState(JPyRustBridge worker, String taskName, Tracing.Span span) {
@@ -493,33 +515,43 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
 
         @Override
-        public synchronized void run() {
-            if (!finished) {
-                log("WARN", "A stream of task " + taskName + " was not closed; cancelling it to free its worker. "
-                        + "Close streams with try-with-resources.");
-                cancel();
+        public void run() {
+            lock.lock();
+            try {
+                if (!finished) {
+                    log("WARN", "A stream of task " + taskName + " was not closed; cancelling it to free its worker. "
+                            + "Close streams with try-with-resources.");
+                    cancel();
+                }
+            } finally {
+                lock.unlock();
             }
         }
 
-        synchronized void cancel() {
-            if (finished) {
-                return;
-            }
+        void cancel() {
+            lock.lock();
             try {
-                withWorker(() -> {
-                    worker.streamCancel();
-                    return null;
-                });
-            } catch (RuntimeException e) {
-                log("WARN", "Cancelling a stream failed: " + e.getMessage());
+                if (finished) {
+                    return;
+                }
+                try {
+                    withWorker(() -> {
+                        worker.streamCancel();
+                        return null;
+                    });
+                } catch (RuntimeException e) {
+                    log("WARN", "Cancelling a stream failed: " + e.getMessage());
+                }
+                finish();
+            } finally {
+                lock.unlock();
             }
-            finish();
         }
 
         <T> T withWorker(java.util.function.Supplier<T> action) {
             lifecycleLock.readLock().lock();
             try {
-                return action.get();
+                return PlatformThreads.call(action);
             } catch (RuntimeException e) {
                 finish(e);
                 throw e;
@@ -528,15 +560,20 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             }
         }
 
-        synchronized void finish() {
+        void finish() {
             finish(null);
         }
 
-        synchronized void finish(Throwable error) {
-            if (!finished) {
-                finished = true;
-                idleWorkers.add(worker);
-                span.end(error);
+        void finish(Throwable error) {
+            lock.lock();
+            try {
+                if (!finished) {
+                    finished = true;
+                    idleWorkers.add(worker);
+                    span.end(error);
+                }
+            } finally {
+                lock.unlock();
             }
         }
     }
