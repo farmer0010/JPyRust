@@ -114,8 +114,10 @@ public class BatcherTest {
 
     @Test
     public void failuresReachEveryCallerInTheBatch() {
-        try (Batcher failing = bridge.batcher("FAIL").maxBatch(2).build();
-                Batcher wrong = bridge.batcher("WRONG").maxBatch(2).build()) {
+        // A long maxWait so each batch is exactly the two submits: with the 5 ms default a slow runner could flush the
+        // first item alone, and WRONG's one row would then be the right answer for a batch of one.
+        try (Batcher failing = bridge.batcher("FAIL").maxBatch(2).maxWait(Duration.ofMinutes(1)).build();
+                Batcher wrong = bridge.batcher("WRONG").maxBatch(2).maxWait(Duration.ofMinutes(1)).build()) {
             for (CompletableFuture<NDArray> result : submit(failing, 2)) {
                 ExecutionException error = assertThrows(ExecutionException.class, () -> result.get(10, TimeUnit.SECONDS));
                 assertInstanceOf(TaskFailedException.class, error.getCause());
