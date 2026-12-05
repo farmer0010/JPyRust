@@ -64,4 +64,5 @@ jobs:
     - name: Show the measurements
       if: always()
       shell: bash
-      run: grep -ho "soak: [^&<]*" java-api/build/test-results/test/TEST-com.jpyrust.SoakTest.xml | tee -a "$GITHUB_STEP_SUMMARY" || true
+      run: |
+        grep -ho "soak: [^&<]*" java-api/build/test-results/test/TEST-com.jpyrust.SoakTest.xml | tee -a "$GITHUB_STEP_SUMMARY" || true
