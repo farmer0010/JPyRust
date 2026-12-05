@@ -1,6 +1,6 @@
 # Changelog
 
-* **Unreleased**
+* **v3.0.1**
     * **Performance:** The native libraries are built with link-time optimization, one codegen unit and stripped symbols: each is 33–43% smaller (Windows 9%), and the JAR goes from 2.7 MB to 2.2 MB. Benchmarks are unchanged.
 
 * **v3.0.0**

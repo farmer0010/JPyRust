@@ -139,8 +139,8 @@ From 2.0.0 the library is published to Maven Central:
 
 ```kotlin
 dependencies {
-    implementation("io.github.farmer0010:jpyrust:3.0.0")
-    // Spring Boot: implementation("io.github.farmer0010:jpyrust-spring-boot-starter:3.0.0")
+    implementation("io.github.farmer0010:jpyrust:3.0.1")
+    // Spring Boot: implementation("io.github.farmer0010:jpyrust-spring-boot-starter:3.0.1")
 }
 ```
 
@@ -305,7 +305,7 @@ new JPyRustBridge("detector")
 ```
 
 ```bash
-java -jar jpyrust-3.0.0.jar doctor                       # what this machine has and what to use
+java -jar jpyrust-3.0.1.jar doctor                       # what this machine has and what to use
 java -Djpyrust.torch=cpu -jar app.jar                    # override at start, no code change
 ```
 
