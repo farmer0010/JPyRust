@@ -21,7 +21,7 @@
 
 <div align="center">
 
-[🇺🇸 English Version](../README.md) · [📚 사용자 가이드](GUIDE_KR.md) · [🏗️ 아키텍처](ARCHITECTURE.md) · [📖 API](API.md) · [⚡ 벤치마크](BENCHMARKS.md) · [🧭 호환성](COMPATIBILITY.md) · [🤝 기여 가이드](CONTRIBUTING.md)
+[🇺🇸 English Version](../README.md) · [📚 사용자 가이드](GUIDE_KR.md) · [🏗️ 아키텍처](ARCHITECTURE.md) · [📖 API](API.md) · [⚡ 벤치마크](BENCHMARKS.md) · [🧭 호환성](COMPATIBILITY.md) · [🤝 기여 가이드](https://github.com/farmer0010/JPyRust/blob/main/docs/CONTRIBUTING.md)
 
 </div>
 
