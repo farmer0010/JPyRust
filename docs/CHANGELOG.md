@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Feature:** `llmBackend("mlx")` (`jpyrust.llm-backend`, `-Djpyrust.llm-backend`) runs the `llm` extra on Apple's mlx-lm instead of PyTorch MPS, Apple Silicon only. On an Apple M5 it generates 2× faster with SmolLM2-360M (153 vs 75 tokens/s) and 1.3× faster with Qwen2.5-1.5B (40 vs 31 tokens/s), with a later first token on the larger model, so `transformers` stays the default. mlx-lm is installed only when chosen.
+
 * **v3.1.0**
     * **Performance:** Each call copies its input and output once instead of twice on the Java side. The native bridge reads the `byte[]` straight into shared memory (no temporary direct buffer) and builds the result array straight from shared memory. On an Apple M5 a 1 MB round trip drops from 151 µs to 80 µs and 64 KB from 27 µs to 16 µs (p50); 16 B calls are unchanged.
     * **Fix:** Calls from virtual threads (Java 21+) no longer pin their carrier thread while Python runs. `call`, `callAsync`, `callStream` and everything built on them wait for the worker on a platform thread, and streams use locks instead of `synchronized` (which pins on Java 21–23). Before, a few slow tasks could stall every other virtual thread, for example with `spring.threads.virtual.enabled=true`.

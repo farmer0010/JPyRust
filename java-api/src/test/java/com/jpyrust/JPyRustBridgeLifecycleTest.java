@@ -85,6 +85,13 @@ public class JPyRustBridgeLifecycleTest {
     }
 
     @Test
+    public void unknownLlmBackendIsRejected() {
+        JPyRustBridge bridge = new JPyRustBridge("lifecycle_test");
+        assertThrows(IllegalArgumentException.class, () -> bridge.llmBackend("vllm"));
+        assertSame(bridge, bridge.llmBackend("mlx").llmBackend("transformers"));
+    }
+
+    @Test
     public void callAsyncBeforeInitializeThrows() {
         JPyRustBridge bridge = new JPyRustBridge("lifecycle_test");
         assertThrows(IllegalStateException.class, () -> bridge.callAsync("ECHO", new byte[0], ""));

@@ -8,13 +8,19 @@ from jpyrust import config, task
 
 model = None
 tokenizer = None
+backend = config.get("llm_backend", "transformers")
 load_error = "no model set; configure llmModel(...) or jpyrust.llm-model"
 if config.get("llm_model"):
     try:
-        tokenizer = AutoTokenizer.from_pretrained(config["llm_model"])
-        dtype = torch.float32 if config["device"] == "cpu" else torch.float16
-        model = AutoModelForCausalLM.from_pretrained(config["llm_model"], torch_dtype=dtype)
-        model = model.to(config["device"]).eval()
+        if backend == "mlx":
+            from mlx_lm import load
+
+            model, tokenizer = load(config["llm_model"])
+        else:
+            tokenizer = AutoTokenizer.from_pretrained(config["llm_model"])
+            dtype = torch.float32 if config["device"] == "cpu" else torch.float16
+            model = AutoModelForCausalLM.from_pretrained(config["llm_model"], torch_dtype=dtype)
+            model = model.to(config["device"]).eval()
     except Exception as e:
         load_error = f"{config['llm_model']} failed to load: {type(e).__name__}: {e}"
 
@@ -63,11 +69,29 @@ def encode(messages):
     return tokenizer("\n".join(m["content"] for m in messages), return_tensors="pt")
 
 
+def generate_mlx(messages, max_tokens, temperature):
+    from mlx_lm import stream_generate
+    from mlx_lm.sample_utils import make_sampler
+
+    if tokenizer.chat_template:
+        prompt = tokenizer.apply_chat_template(messages, add_generation_prompt=True)
+    else:
+        prompt = "\n".join(m["content"] for m in messages)
+    # Generation runs in this generator, so closing the stream from Java stops it at the next token.
+    for response in stream_generate(model, tokenizer, prompt, max_tokens=max_tokens,
+                                    sampler=make_sampler(temp=temperature)):
+        if response.text:
+            yield response.text
+
+
 @task("LLM")
 def generate(data, args):
     if model is None:
         raise RuntimeError(f"LLM model not available: {load_error}")
     messages, max_tokens, temperature = parse_request(data)
+    if backend == "mlx":
+        yield from generate_mlx(messages, max_tokens, temperature)
+        return
     streamer = TokenStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True)
     stop = StopFlag()
     options = {"max_new_tokens": max_tokens, "do_sample": temperature > 0, "streamer": streamer,

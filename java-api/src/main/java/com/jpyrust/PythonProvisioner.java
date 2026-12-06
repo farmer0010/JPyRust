@@ -69,12 +69,14 @@ final class PythonProvisioner {
     private final List<Path> moduleDirs;
     private final List<String> extras;
     private final String llmModel;
+    private final String llmBackend;
     private final BiConsumer<String, String> logger;
     private String resolvedTorch = TorchBuilds.DEFAULT;
     private Path pythonExe;
 
     PythonProvisioner(Path requirementsFile, Path pythonInterpreter, String pythonVersion, String torchBuild,
-            List<Path> moduleDirs, List<String> extras, String llmModel, BiConsumer<String, String> logger) {
+            List<Path> moduleDirs, List<String> extras, String llmModel, String llmBackend,
+            BiConsumer<String, String> logger) {
         this.requirementsFile = requirementsFile;
         this.pythonInterpreter = pythonInterpreter;
         this.pythonVersion = pythonVersion;
@@ -82,6 +84,7 @@ final class PythonProvisioner {
         this.moduleDirs = List.copyOf(moduleDirs);
         this.extras = List.copyOf(extras);
         this.llmModel = llmModel;
+        this.llmBackend = llmBackend;
         this.logger = logger;
     }
 
@@ -112,6 +115,11 @@ final class PythonProvisioner {
             Path extraRequirements = targetDir.resolve("extras/" + extra + ".txt");
             NativeLoader.extractFile("/extras/" + extra + ".txt", extraRequirements);
             Files.writeString(requirements, "\n" + Files.readString(extraRequirements), StandardOpenOption.APPEND);
+        }
+        if (extras.contains("llm") && llmBackend.equals("mlx")) {
+            Path mlxRequirements = targetDir.resolve("extras/llm-mlx.txt");
+            NativeLoader.extractFile("/extras/llm-mlx.txt", mlxRequirements);
+            Files.writeString(requirements, "\n" + Files.readString(mlxRequirements), StandardOpenOption.APPEND);
         }
         writeWorkerConfig(targetDir.resolve("worker.json"));
         String requirementsHash = sha256Hex(Files.readAllBytes(requirements));
@@ -159,7 +167,7 @@ final class PythonProvisioner {
                     .append('"');
         }
         json.append("], \"llm_model\": \"").append(llmModel.replace("\\", "\\\\").replace("\"", "\\\""))
-                .append("\"}\n");
+                .append("\", \"llm_backend\": \"").append(llmBackend).append("\"}\n");
         Files.writeString(configFile, json.toString());
     }
 

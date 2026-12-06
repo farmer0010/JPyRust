@@ -228,7 +228,7 @@ try (Stream<String> tokens = bridge.callStream("TOKENS", "Once upon a time")) {
 
 extra를 켜지 않고 해당 작업을 부르면 `Task YOLO requires extras("vision")` 오류가 납니다.
 
-`llm` extra는 Hugging Face 채팅 모델을 워커에서 CUDA, Apple Silicon(MPS) 또는 CPU로 돌리고, 답을 조각 단위로 스트리밍합니다. 스트림을 닫으면 생성도 멈춥니다. [`examples/llm-chat`](../examples/llm-chat)은 이를 Spring Boot에서 Server-Sent Events로 전달합니다.
+`llm` extra는 Hugging Face 채팅 모델을 워커에서 CUDA, Apple Silicon(MPS, 또는 `llmBackend("mlx")`로 [MLX](API.md#mlx-on-apple-silicon): 생성 속도 1.3~2배) 또는 CPU로 돌리고, 답을 조각 단위로 스트리밍합니다. 스트림을 닫으면 생성도 멈춥니다. [`examples/llm-chat`](../examples/llm-chat)은 이를 Spring Boot에서 Server-Sent Events로 전달합니다.
 
 ```java
 try (JPyRustBridge llm = new JPyRustBridge("chat").extras("llm").llmModel("HuggingFaceTB/SmolLM2-360M-Instruct")) {
