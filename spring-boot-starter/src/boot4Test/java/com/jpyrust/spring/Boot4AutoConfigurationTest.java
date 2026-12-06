@@ -3,6 +3,7 @@ package com.jpyrust.spring;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jpyrust.JPyRustBridge;
+import com.jpyrust.spring.ai.JPyRustChatModel;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,6 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.boot.health.contributor.Status;
@@ -35,6 +39,49 @@ class Boot4AutoConfigurationTest {
             assertThat(context.getBean("jpyRustHealthIndicator", HealthIndicator.class).health().getStatus())
                     .isEqualTo(Status.DOWN);
         });
+    }
+
+    @Test
+    void registersASpringAiChatModelOnlyWhenAnLlmIsConfigured() {
+        runner.withBean(JPyRustBridge.class, () -> new JPyRustBridge("user-defined")).run(context ->
+                assertThat(context).doesNotHaveBean(ChatModel.class));
+        runner.withBean(JPyRustBridge.class, () -> new JPyRustBridge("user-defined"))
+                .withPropertyValues("jpyrust.llm-model=HuggingFaceTB/SmolLM2-135M-Instruct")
+                .run(context -> assertThat(context).hasSingleBean(JPyRustChatModel.class));
+    }
+
+    @Test
+    void leavesAnotherChatModelAlone() {
+        ChatModel other = prompt -> new ChatResponse(java.util.List.of());
+        runner.withBean(JPyRustBridge.class, () -> new JPyRustBridge("user-defined"))
+                .withBean("otherChatModel", ChatModel.class, () -> other)
+                .withPropertyValues("jpyrust.llm-model=HuggingFaceTB/SmolLM2-135M-Instruct")
+                .run(context -> {
+                    assertThat(context).hasSingleBean(ChatModel.class);
+                    assertThat(context).doesNotHaveBean(JPyRustChatModel.class);
+                });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "JPYRUST_LLM_TEST", matches = "true")
+    void answersThroughSpringAi(@TempDir(cleanup = CleanupMode.NEVER) Path dir) {
+        runner.withPropertyValues(
+                        "jpyrust.instance-id=spring-ai-test",
+                        "jpyrust.work-dir=" + dir.resolve("work"),
+                        "jpyrust.extras=llm",
+                        "jpyrust.llm-model=HuggingFaceTB/SmolLM2-135M-Instruct",
+                        "jpyrust.task-timeout=120s")
+                .run(context -> {
+                    ChatModel model = context.getBean(ChatModel.class);
+                    String answer = model.call(new Prompt("What is the capital of France? Answer in one word.",
+                            org.springframework.ai.chat.prompt.ChatOptions.builder().maxTokens(16).build()))
+                            .getResult().getOutput().getText();
+                    assertThat(answer).containsIgnoringCase("paris");
+                    java.util.List<String> pieces = model.stream(new Prompt("Count from 1 to 5.")).map(
+                            r -> r.getResult().getOutput().getText()).collectList().block();
+                    assertThat(pieces).hasSizeGreaterThan(1);
+                    assertThat(String.join("", pieces)).contains("1").contains("5");
+                });
     }
 
     @Test
