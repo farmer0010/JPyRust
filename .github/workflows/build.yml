@@ -151,13 +151,13 @@ jobs:
       shell: bash
       env:
         JPYRUST_PROVISION_TEST: "true"
-      run: ./gradlew :java-api:test :spring-boot-starter:test :spring-boot-starter:boot4Test :demo-web:compileJava :examples:quickstart:compileJava :examples:spring-boot:compileJava :examples:llm-chat:compileJava :benchmarks:jmhClasses --console=plain
+      run: .github/scripts/gradle-retry.sh :java-api:test :spring-boot-starter:test :spring-boot-starter:boot4Test :demo-web:compileJava :examples:quickstart:compileJava :examples:spring-boot:compileJava :examples:llm-chat:compileJava :benchmarks:jmhClasses --console=plain
 
     - name: Check that calls from virtual threads do not pin their carrier (Java 21)
       shell: bash
       env:
         JPYRUST_PROVISION_TEST: "true"
-      run: ./gradlew :java-api:test --tests com.jpyrust.VirtualThreadTest -PtestJdk=21 -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_21_ARM64 --console=plain
+      run: .github/scripts/gradle-retry.sh :java-api:test --tests com.jpyrust.VirtualThreadTest -PtestJdk=21 -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_21_ARM64 --console=plain
 
   native-image:
     name: GraalVM native image (${{ matrix.os }}, JDK ${{ matrix.graalvm }})
@@ -196,14 +196,14 @@ jobs:
         cache: 'gradle'
 
     - name: Build the quickstart as a native image
-      run: ./gradlew :examples:quickstart:nativeCompile --console=plain
+      run: .github/scripts/gradle-retry.sh :examples:quickstart:nativeCompile --console=plain
 
     - name: Run it with a real Python worker
       working-directory: examples/quickstart
       run: ./build/native/nativeCompile/quickstart
 
     - name: Build the native smoke test
-      run: ./gradlew :examples:native-smoke:nativeCompile :examples:native-smoke:installDist --console=plain
+      run: .github/scripts/gradle-retry.sh :examples:native-smoke:nativeCompile :examples:native-smoke:installDist --console=plain
 
     - name: Run the native smoke test
       working-directory: examples/native-smoke
@@ -218,7 +218,7 @@ jobs:
 
     - name: Write the JNI access the native-image feature registers
       if: matrix.graalvm == '25'
-      run: ./gradlew :java-api:test --tests com.jpyrust.NativeImageFeatureTest --console=plain
+      run: .github/scripts/gradle-retry.sh :java-api:test --tests com.jpyrust.NativeImageFeatureTest --console=plain
 
     - name: Compare recorded JNI access with the native-image feature
       if: matrix.graalvm == '25'
@@ -289,7 +289,7 @@ jobs:
       shell: bash
       env:
         JPYRUST_TEST_PYTHON: ${{ steps.py.outputs.python-path }}
-      run: ./gradlew :java-api:test --tests com.jpyrust.PythonProvisioningTest --tests com.jpyrust.WorkerBehaviorTest --console=plain
+      run: .github/scripts/gradle-retry.sh :java-api:test --tests com.jpyrust.PythonProvisioningTest --tests com.jpyrust.WorkerBehaviorTest --console=plain
 
     - name: Upload test report
       if: always()
@@ -363,10 +363,10 @@ jobs:
         fi
 
     - name: Build JAR
-      run: ./gradlew :java-api:jar -Pversion=${{ steps.version.outputs.value }} --console=plain
+      run: .github/scripts/gradle-retry.sh :java-api:jar -Pversion=${{ steps.version.outputs.value }} --console=plain
 
     - name: Check public API compatibility
-      run: ./gradlew apiCompat -Pversion=${{ steps.version.outputs.value }} --console=plain
+      run: .github/scripts/gradle-retry.sh apiCompat -Pversion=${{ steps.version.outputs.value }} --console=plain
 
     - name: Upload API compatibility report
       if: failure()
