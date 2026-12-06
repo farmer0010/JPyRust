@@ -11,6 +11,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -108,6 +109,20 @@ public class JPyRustAutoConfiguration {
                     return org.springframework.boot.health.contributor.Health.down(e).build();
                 }
             };
+        }
+    }
+
+    // Only with jpyrust.llm-model set, so an application that uses JPyRust for other tasks next to another Spring AI
+    // model does not get a second ChatModel.
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.springframework.ai.chat.model.ChatModel")
+    @ConditionalOnProperty(prefix = "jpyrust", name = "llm-model")
+    static class SpringAiConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean(type = "org.springframework.ai.chat.model.ChatModel")
+        com.jpyrust.spring.ai.JPyRustChatModel jpyRustChatModel(JPyRustTemplate template) {
+            return new com.jpyrust.spring.ai.JPyRustChatModel(template);
         }
     }
 }
