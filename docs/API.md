@@ -346,3 +346,43 @@ jpyrust:
 | `jpyrust.llm-model` | none | `llmModel(...)` |
 
 Inject `JPyRustTemplate` for `call(...)` and `callAsync(...)`. With Micrometer on the classpath every call records the timer `jpyrust.calls` (tags `task`, `outcome`), and with Actuator `/actuator/health` gets a `jpyRust` component that sends `STATUS` to a worker.
+
+### Spring AI
+
+With [Spring AI](https://docs.spring.io/spring-ai/reference/) 2.x on the classpath (Spring Boot 4) and `jpyrust.llm-model` set, the starter adds a `ChatModel` backed by the `llm` extra, so `ChatClient` and everything else in Spring AI talk to the Hugging Face model in the workers. It backs off when the application has another `ChatModel`.
+
+```kotlin
+implementation("io.github.farmer0010:jpyrust-spring-boot-starter:<version>")
+// ChatClient and its auto-configuration; the starter supplies the ChatModel
+implementation(platform("org.springframework.ai:spring-ai-bom:2.1.0"))
+implementation("org.springframework.ai:spring-ai-client-chat")
+implementation("org.springframework.ai:spring-ai-autoconfigure-model-chat-client")
+implementation("org.springframework.ai:spring-ai-autoconfigure-model-tool")
+```
+
+```yaml
+jpyrust:
+  extras: llm
+  llm-model: HuggingFaceTB/SmolLM2-360M-Instruct
+```
+
+```java
+@RestController
+class Chat {
+    private final ChatClient chat;
+
+    Chat(ChatClient.Builder builder) {
+        this.chat = builder.build();
+    }
+
+    @GetMapping("/chat")
+    Flux<String> chat(@RequestParam String q) {
+        return chat.prompt(q).stream().content();   // one element per generated piece
+    }
+}
+```
+
+* `call` waits for the whole answer; `stream` emits each piece as the model produces it, and cancelling it (a client that disconnects) stops generation.
+* System, user and assistant messages go to the model's chat template in order. Of the `ChatOptions`, `maxTokens` (default 256) and `temperature` (default 0, greedy) are used; tool calls and media are not supported.
+* Calls go through `JPyRustTemplate`, so they record `jpyrust.calls` and are traced like any other task. To set other defaults, define `new JPyRustChatModel(template, ChatOptions.builder()...build())` as a bean.
+* [`examples/llm-chat`](../examples/llm-chat) serves the same model both ways: `GET /ask?q=...` through `ChatClient` and `POST /chat` on the task directly.

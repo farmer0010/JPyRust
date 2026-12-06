@@ -34,6 +34,7 @@ java {
 
 val springBoot = "org.springframework.boot:spring-boot-dependencies:3.2.1"
 val springBoot4 = "org.springframework.boot:spring-boot-dependencies:4.2.0"
+val springAi = "2.1.0"
 
 dependencies {
     api(project(":java-api"))
@@ -43,6 +44,8 @@ dependencies {
     compileOnly("io.micrometer:micrometer-core")
     compileOnly("com.fasterxml.jackson.core:jackson-annotations")
     compileOnly("org.springframework.boot:spring-boot-health:4.2.0") { isTransitive = false }
+    // Optional: JPyRustChatModel. Spring AI 2.x needs Spring Boot 4.
+    compileOnly("org.springframework.ai:spring-ai-model:$springAi")
 
     testImplementation(platform(springBoot))
     testImplementation("org.springframework.boot:spring-boot-starter-test")
@@ -65,6 +68,7 @@ testing {
                 implementation("org.springframework.boot:spring-boot-starter-test")
                 implementation("org.springframework.boot:spring-boot-health")
                 implementation("org.springframework.boot:spring-boot-micrometer-metrics")
+                implementation("org.springframework.ai:spring-ai-model:$springAi")
             }
         }
     }

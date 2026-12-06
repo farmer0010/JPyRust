@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **기능:** Spring AI 연동. 클래스패스에 Spring AI 2.x가 있고(Spring Boot 4) `jpyrust.llm-model`을 설정하면, starter가 `llm` extra를 쓰는 `ChatModel`인 `JPyRustChatModel`을 등록합니다. `ChatClient`로 워커의 Hugging Face 모델에 묻고 답을 스트리밍할 수 있으며, 스트림을 취소하면 생성도 멈춥니다. 다른 `ChatModel`이 있으면 등록하지 않습니다.
+
 * **v3.1.0**
     * **성능:** 호출마다 Java 쪽에서 입력과 출력을 두 번이 아니라 한 번씩만 복사합니다. 네이티브 브리지가 `byte[]`를 임시 direct 버퍼 없이 공유 메모리로 바로 읽고, 결과 배열도 공유 메모리에서 바로 만듭니다. Apple M5에서 1MB 왕복이 151µs에서 80µs로, 64KB가 27µs에서 16µs로 줄었습니다(p50). 16B 호출은 그대로입니다.
     * **수정:** 가상 스레드(Java 21+)에서 부른 호출이 Python이 도는 동안 캐리어 스레드를 붙잡지 않습니다. `call`, `callAsync`, `callStream`과 그 위에 만든 기능은 워커를 플랫폼 스레드에서 기다리고, 스트림은 `synchronized`(Java 21~23에서 고정을 일으킴) 대신 락을 씁니다. 지금까지는 `spring.threads.virtual.enabled=true`처럼 가상 스레드를 쓰면 느린 작업 몇 개가 다른 가상 스레드를 모두 멈출 수 있었습니다.

@@ -3,15 +3,19 @@ package example;
 import com.jpyrust.spring.JPyRustTemplate;
 import java.time.Duration;
 import java.util.stream.Stream;
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
+import reactor.core.publisher.Flux;
 
 @SpringBootApplication
 @RestController
@@ -21,10 +25,12 @@ public class ChatApplication {
 
     private final JPyRustTemplate python;
     private final TaskExecutor executor;
+    private final ChatClient chat;
 
-    public ChatApplication(JPyRustTemplate python, TaskExecutor executor) {
+    public ChatApplication(JPyRustTemplate python, TaskExecutor executor, ChatClient.Builder chat) {
         this.python = python;
         this.executor = executor;
+        this.chat = chat.build();
     }
 
     public static void main(String[] args) {
@@ -50,5 +56,11 @@ public class ChatApplication {
             }
         });
         return ResponseEntity.ok().contentType(EVENT_STREAM).body(emitter);
+    }
+
+    // The same model through Spring AI: the starter's ChatModel backs ChatClient, and each piece is one event.
+    @GetMapping(value = "/ask", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<String> ask(@RequestParam String q) {
+        return chat.prompt(q).stream().content();
     }
 }

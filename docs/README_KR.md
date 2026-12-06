@@ -239,6 +239,8 @@ try (JPyRustBridge llm = new JPyRustBridge("chat").extras("llm").llmModel("Huggi
 }
 ```
 
+Spring Boot 4와 Spring AI를 쓰면 `jpyrust.llm-model`만 설정해도 Spring AI `ChatModel`이 생겨, `ChatClient`로 로컬 모델을 그대로 쓸 수 있습니다([자세히](API.md#spring-ai)).
+
 ```java
 import com.jpyrust.JPyRustBridge;
 
