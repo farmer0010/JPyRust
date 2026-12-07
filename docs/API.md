@@ -319,8 +319,8 @@ The same feature registers interfaces passed to `proxy(...)` for reflection and 
 The JPyRust JAR is runnable. Download `jpyrust-<version>.jar` from Maven Central or a GitHub Release.
 
 ```bash
-java -jar jpyrust-3.1.0.jar doctor
-java -jar jpyrust-3.1.0.jar setup --instance detector --torch auto --extras vision --python-version 3.11
+java -jar jpyrust-3.2.0.jar doctor
+java -jar jpyrust-3.2.0.jar setup --instance detector --torch auto --extras vision --python-version 3.11
 ```
 
 | Command | Does |
