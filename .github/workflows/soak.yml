@@ -59,7 +59,7 @@ jobs:
         JPYRUST_PROVISION_TEST: "true"
         JPYRUST_SOAK_TEST: "true"
         JPYRUST_SOAK_CALLS: ${{ github.event.inputs.calls || '500000' }}
-      run: ./gradlew :java-api:test --tests com.jpyrust.SoakTest --rerun --console=plain
+      run: .github/scripts/gradle-retry.sh :java-api:test --tests com.jpyrust.SoakTest --rerun --console=plain
 
     - name: Show the measurements
       if: always()
