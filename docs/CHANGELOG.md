@@ -2,6 +2,7 @@
 
 * **Unreleased**
     * **Feature:** Spring AI. With Spring AI 2.x on the classpath (Spring Boot 4) and `jpyrust.llm-model` set, the starter registers `JPyRustChatModel`, a `ChatModel` over the `llm` extra: `ChatClient` calls and streams answers from the Hugging Face model in the workers, and cancelling a stream stops generation. It backs off when another `ChatModel` is defined.
+    * **Feature:** `llmBackend("mlx")` (`jpyrust.llm-backend`, `-Djpyrust.llm-backend`) runs the `llm` extra on Apple's mlx-lm instead of PyTorch MPS, Apple Silicon only. On an Apple M5 it generates 2× faster with SmolLM2-360M (153 vs 75 tokens/s) and 1.3× faster with Qwen2.5-1.5B (40 vs 31 tokens/s), with a later first token on the larger model, so `transformers` stays the default. mlx-lm is installed only when chosen.
 
 * **v3.1.0**
     * **Performance:** Each call copies its input and output once instead of twice on the Java side. The native bridge reads the `byte[]` straight into shared memory (no temporary direct buffer) and builds the result array straight from shared memory. On an Apple M5 a 1 MB round trip drops from 151 µs to 80 µs and 64 KB from 27 µs to 16 µs (p50); 16 B calls are unchanged.

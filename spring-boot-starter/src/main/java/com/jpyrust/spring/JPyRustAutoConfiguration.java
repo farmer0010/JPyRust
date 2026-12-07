@@ -34,6 +34,7 @@ public class JPyRustAutoConfiguration {
                 .model(properties.getModel(), properties.getConfidence())
                 .whisperModel(properties.getWhisperModel())
                 .llmModel(properties.getLlmModel())
+                .llmBackend(properties.getLlmBackend())
                 .extras(properties.getExtras().toArray(String[]::new));
         bridge.torch(properties.getTorch());
         if (!properties.getDevices().isEmpty()) {

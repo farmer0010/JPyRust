@@ -65,6 +65,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     private float confidence = 0.5f;
     private String whisperModelPath = "";
     private String llmModel = "";
+    private String llmBackend = "transformers";
     private Duration startupTimeout = Duration.ofSeconds(600);
     private Duration taskTimeout = Duration.ofSeconds(300);
     private int workerCount = 1;
@@ -139,6 +140,19 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    /**
+     * How the {@code llm} extra runs the model: {@code "transformers"} (default; PyTorch on CUDA, MPS or CPU) or
+     * {@code "mlx"} (Apple's mlx-lm, Apple Silicon only).
+     */
+    public synchronized JPyRustBridge llmBackend(String backend) {
+        requireNotInitialized("llmBackend");
+        if (!backend.equals("transformers") && !backend.equals("mlx")) {
+            throw new IllegalArgumentException("llmBackend must be \"transformers\" or \"mlx\", not \"" + backend + "\"");
+        }
+        this.llmBackend = backend;
+        return this;
+    }
+
     public synchronized JPyRustBridge timeouts(Duration startup, Duration task) {
         requireNotInitialized("timeouts");
         if (startup.isNegative() || startup.isZero() || task.isNegative() || task.isZero()) {
@@ -198,6 +212,13 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
                 .ifPresent(value -> devices(Arrays.stream(value.split(",")).map(String::trim)
                         .filter(device -> !device.isEmpty()).toArray(String[]::new)));
         override("jpyrust.workers", "JPYRUST_WORKERS").ifPresent(value -> workers(Integer.parseInt(value.trim())));
+        override("jpyrust.llm-backend", "JPYRUST_LLM_BACKEND").ifPresent(this::llmBackend);
+    }
+
+    private static boolean isAppleSilicon() {
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        String arch = System.getProperty("os.arch", "");
+        return os.contains("mac") && (arch.equals("aarch64") || arch.equals("arm64"));
     }
 
     private static Optional<String> override(String property, String environment) {
@@ -251,8 +272,11 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
                 Files.createDirectories(workPath);
             }
 
+            if (llmBackend.equals("mlx") && !isAppleSilicon()) {
+                throw new IllegalStateException("llmBackend(\"mlx\") needs Apple Silicon (macOS on arm64)");
+            }
             PythonProvisioner provisioner = new PythonProvisioner(requirementsFile, pythonInterpreter, pythonVersion,
-                    torchBuild, moduleDirs, extras, llmModel, this::log);
+                    torchBuild, moduleDirs, extras, llmModel, llmBackend, this::log);
             provisioner.setupEmbeddedPython(workPath);
             resolvedTorch = provisioner.resolvedTorch();
             pythonExe = provisioner.pythonExe();

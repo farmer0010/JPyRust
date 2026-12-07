@@ -36,6 +36,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `model(String path, float confidence)` | `yolov8n.pt`, 0.5 | YOLO model and threshold for the `vision` extra. |
 | `whisperModel(String path)` | none | Whisper model name or checkpoint for the `audio` extra. |
 | `llmModel(String nameOrPath)` | none | Hugging Face model id or local directory for the `llm` extra. Each worker loads it at startup, in float16 on a GPU and float32 on CPU. |
+| `llmBackend(String backend)` | `transformers` | How the `llm` extra runs the model: `transformers` (PyTorch on CUDA, MPS or CPU) or `mlx` (Apple's mlx-lm, Apple Silicon only; `initialize()` throws elsewhere). See [MLX on Apple Silicon](#mlx-on-apple-silicon). |
 
 `initialize(String workDirectory)` uses a different directory than `~/.jpyrust/<id>`. The longer `initialize(workDir, modelPath, confidence[, memoryKey[, whisperModelPath]])` overloads remain for 1.x code; prefer `model(...)` and `whisperModel(...)`.
 
@@ -225,6 +226,21 @@ try (Stream<String> pieces = bridge.callStream("LLM",
 * If the model is not set or fails to load, `LLM` throws `TaskFailedException` with the reason. Models download into the Hugging Face cache (`HF_HOME`) on first use, within the startup timeout.
 * It runs on `transformers` 4.57 with the extras' torch 2.14. Engines with continuous batching such as vLLM are not included.
 
+### MLX on Apple Silicon
+
+`llmBackend("mlx")` (or `jpyrust.llm-backend: mlx`) runs the same model with [mlx-lm](https://github.com/ml-explore/mlx-lm) 0.29 instead of PyTorch's MPS backend. The `LLM` task, its input and its streaming behave the same, and closing the stream still stops generation. mlx-lm is installed only when this backend is chosen.
+
+Measured on an Apple M5 with the same Hugging Face weights, 256 new tokens, greedy:
+
+| Model | Backend | First token | Generation |
+| --- | --- | --- | --- |
+| SmolLM2-360M-Instruct | transformers (MPS, float16) | 33 ms | 75 tokens/s |
+| SmolLM2-360M-Instruct | mlx | 37 ms | 153 tokens/s |
+| Qwen2.5-1.5B-Instruct | transformers (MPS, float16) | 78 ms | 31 tokens/s |
+| Qwen2.5-1.5B-Instruct | mlx | 135 ms | 40 tokens/s |
+
+MLX generates 1.3–2× faster, but the first token of the larger model comes later, so `transformers` stays the default. mlx-lm also loads the quantized models published under [mlx-community](https://huggingface.co/mlx-community) (for example `mlx-community/Qwen2.5-1.5B-Instruct-4bit`), which use less memory.
+
 ## Python side
 
 ```python
@@ -262,6 +278,7 @@ Every setting that depends on the machine can be set when the application starts
 | `jpyrust.torch` | `JPYRUST_TORCH` | `torch(...)` |
 | `jpyrust.devices` (comma-separated) | `JPYRUST_DEVICES` | `devices(...)` |
 | `jpyrust.workers` | `JPYRUST_WORKERS` | `workers(...)` |
+| `jpyrust.llm-backend` | `JPYRUST_LLM_BACKEND` | `llmBackend(...)` |
 
 ```bash
 java -Djpyrust.torch=auto -Djpyrust.devices=cuda:0,cuda:1 -jar app.jar     # GPU server
@@ -344,6 +361,7 @@ jpyrust:
 | `jpyrust.model`, `jpyrust.confidence` | `yolov8n.pt`, `0.5` | `model(...)` |
 | `jpyrust.whisper-model` | none | `whisperModel(...)` |
 | `jpyrust.llm-model` | none | `llmModel(...)` |
+| `jpyrust.llm-backend` | `transformers` | `llmBackend(...)` |
 
 Inject `JPyRustTemplate` for `call(...)` and `callAsync(...)`. With Micrometer on the classpath every call records the timer `jpyrust.calls` (tags `task`, `outcome`), and with Actuator `/actuator/health` gets a `jpyRust` component that sends `STATUS` to a worker.
 

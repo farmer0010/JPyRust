@@ -2,6 +2,7 @@
 
 * **Unreleased**
     * **기능:** Spring AI 연동. 클래스패스에 Spring AI 2.x가 있고(Spring Boot 4) `jpyrust.llm-model`을 설정하면, starter가 `llm` extra를 쓰는 `ChatModel`인 `JPyRustChatModel`을 등록합니다. `ChatClient`로 워커의 Hugging Face 모델에 묻고 답을 스트리밍할 수 있으며, 스트림을 취소하면 생성도 멈춥니다. 다른 `ChatModel`이 있으면 등록하지 않습니다.
+    * **기능:** `llmBackend("mlx")`(`jpyrust.llm-backend`, `-Djpyrust.llm-backend`)로 `llm` extra를 PyTorch MPS 대신 Apple의 mlx-lm으로 돌립니다(Apple Silicon 전용). Apple M5에서 SmolLM2-360M은 2배(초당 153 대 75토큰), Qwen2.5-1.5B는 1.3배(40 대 31토큰) 빠르게 생성하지만 큰 모델은 첫 토큰이 늦어, 기본값은 `transformers`로 둡니다. mlx-lm은 이 백엔드를 고를 때만 설치됩니다.
 
 * **v3.1.0**
     * **성능:** 호출마다 Java 쪽에서 입력과 출력을 두 번이 아니라 한 번씩만 복사합니다. 네이티브 브리지가 `byte[]`를 임시 direct 버퍼 없이 공유 메모리로 바로 읽고, 결과 배열도 공유 메모리에서 바로 만듭니다. Apple M5에서 1MB 왕복이 151µs에서 80µs로, 64KB가 27µs에서 16µs로 줄었습니다(p50). 16B 호출은 그대로입니다.

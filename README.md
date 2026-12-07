@@ -229,7 +229,7 @@ The built-in AI tasks are opt-in **extras**. The default install is only `numpy`
 
 Calling a task without its extra fails with `Task YOLO requires extras("vision")`.
 
-The `llm` extra serves a Hugging Face chat model from the worker, on CUDA, Apple Silicon (MPS) or CPU, and streams the answer piece by piece. Closing the stream stops generation. [`examples/llm-chat`](examples/llm-chat) relays it as Server-Sent Events from Spring Boot.
+The `llm` extra serves a Hugging Face chat model from the worker, on CUDA, Apple Silicon (MPS, or [MLX](docs/API.md#mlx-on-apple-silicon) with `llmBackend("mlx")`, 1.3–2× faster generation) or CPU, and streams the answer piece by piece. Closing the stream stops generation. [`examples/llm-chat`](examples/llm-chat) relays it as Server-Sent Events from Spring Boot.
 
 ```java
 try (JPyRustBridge llm = new JPyRustBridge("chat").extras("llm").llmModel("HuggingFaceTB/SmolLM2-360M-Instruct")) {
