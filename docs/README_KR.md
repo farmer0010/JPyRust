@@ -45,7 +45,7 @@
 * 📦 **의존성 하나, 설치 불필요**: 모든 OS에서 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)의 체크섬 검증된 CPython을 씁니다. 기본은 3.11이고 `pythonVersion(...)`으로 3.12~3.14를 고를 수 있으며, `~/.jpyrust/cache`에 캐시합니다. glibc 기반 Docker 이미지에서도 그대로 동작합니다.
 * 🛡️ **장애 격리**: 세그폴트, `os._exit`, 멈춘 작업은 `WorkerCrashedException` / `WorkerTimeoutException`이 되고 워커가 다시 뜹니다. JVM이 같이 죽지 않습니다.
 * 🚀 **공유 메모리 IPC**: 입출력이 재사용하는 공유 메모리 버퍼로 오가며, 측정한 크기(16B~1MB)에서 루프백 HTTP 호출보다 5.6~12.3배 빠릅니다.
-* 🔄 **멀티코어 Python**: `workers(4)`는 브리지 하나 뒤에 Python 프로세스 4개를 띄웁니다. CPU를 쓰는 코드에서 워커 1개보다 처리량이 3.0배이고, GIL 하나에 묶인 구조로는 할 수 없는 일입니다.
+* 🔄 **멀티코어 Python**: `workers(4)`는 브리지 하나 뒤에 Python 프로세스 4개를 띄웁니다. CPU를 쓰는 코드에서 워커 1개보다 처리량이 3.0배이고, GIL 하나에 묶인 구조로는 할 수 없는 일입니다. `threads(n)`은 프로세스 하나가 호출 여러 개를 동시에 받아, 모델을 한 번만 올립니다.
 * 🌱 **Spring Boot starter**: `jpyrust.*` 설정, `JPyRustTemplate`, Micrometer 타이머, Actuator 헬스 체크.
 
 ---

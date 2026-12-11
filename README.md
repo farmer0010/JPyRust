@@ -45,7 +45,7 @@ Latency from [the JMH benchmarks](docs/BENCHMARKS.md) on an Apple M5; in-process
 * 📦 **One dependency, nothing to install**: a checksum-verified CPython from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) on every OS, 3.11 by default or 3.12–3.14 with `pythonVersion(...)`, cached in `~/.jpyrust/cache`. Docker images based on glibc work as-is.
 * 🛡️ **Crash isolation**: a segfault, `os._exit` or a hung task raises `WorkerCrashedException` / `WorkerTimeoutException` and the worker is respawned; the JVM never goes down with it.
 * 🚀 **Shared-memory IPC**: inputs and outputs travel through reusable shared-memory buffers, 5.6–12.3× faster than a loopback HTTP call at the payload sizes measured (16 B to 1 MB).
-* 🔄 **Multi-core Python**: `workers(4)` runs four Python processes behind one bridge — 3.0× the throughput of one worker on CPU-bound code, which a single-GIL design cannot do.
+* 🔄 **Multi-core Python**: `workers(4)` runs four Python processes behind one bridge — 3.0× the throughput of one worker on CPU-bound code, which a single-GIL design cannot do. `threads(n)` takes several calls at once in one process, so a model is loaded once.
 * 🌱 **Spring Boot starter**: `jpyrust.*` properties, `JPyRustTemplate`, Micrometer timers and an Actuator health check.
 
 ---

@@ -12,6 +12,8 @@ import collections.abc
 import contextlib
 import json
 import math
+import queue
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jpyrust
@@ -104,6 +106,8 @@ def load_user_modules():
         "llm_model": worker_config.get("llm_model", ""),
         "llm_backend": worker_config.get("llm_backend", "transformers"),
     })
+    global LANE_THREADS
+    LANE_THREADS = int(worker_config.get("threads", 1))
     extras_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extras")
     for extra in worker_config.get("extras", []):
         load_module_file(f"jpyrust_extra_{extra}", os.path.join(extras_dir, f"{extra}.py"))
@@ -232,8 +236,8 @@ def make_task_handler(fn, name=None):
                 chunks = result if is_stream(result) else iter([result])
                 try:
                     for chunk in chunks:
-                        print(f"CHUNK {write_output_data(request_id, to_output_parts(chunk), out_info)}", flush=True)
-                        if sys.stdin.readline().strip().upper() != "NEXT":
+                        emit(f"CHUNK {write_output_data(request_id, to_output_parts(chunk), out_info)}")
+                        if (_lane.inbox.get() or "").strip().upper() != "NEXT":
                             break
                 finally:
                     getattr(chunks, "close", lambda: None)()
@@ -244,20 +248,33 @@ def make_task_handler(fn, name=None):
     handle.stream = stream
     return handle
 
-_shared_memory = {}
+LANE_THREADS = 1
+_lane = threading.local()
+_output_lock = threading.Lock()
+
+def emit(line):
+    with _output_lock:
+        print(f"@{_lane.id} {line}", flush=True)
+
+def lane_shared_memory():
+    if not hasattr(_lane, "shared_memory"):
+        _lane.shared_memory = {}
+    return _lane.shared_memory
 
 def attach_shared_memory(name):
-    if name not in _shared_memory:
+    shared_memory = lane_shared_memory()
+    if name not in shared_memory:
         shm = multiprocessing.shared_memory.SharedMemory(name=name)
         if sys.platform != "win32":
             from multiprocessing import resource_tracker
             resource_tracker.unregister(shm._name, "shared_memory")
-        _shared_memory[name] = shm
-    return _shared_memory[name]
+        shared_memory[name] = shm
+    return shared_memory[name]
 
 def release_shared_memory(keep):
-    for name in [n for n in _shared_memory if n not in keep]:
-        _shared_memory.pop(name).close()
+    shared_memory = lane_shared_memory()
+    for name in [n for n in shared_memory if n not in keep]:
+        shared_memory.pop(name).close()
 
 def parse_input_protocol(request_id, metadata):
     if len(metadata) >= 5 and metadata[0] == "SHMEM":
@@ -320,24 +337,73 @@ TASK_HANDLERS = {
     "STATUS": handle_status,
 }
 
+def run_command(parts):
+    cmd = parts[0].upper()
+    if cmd not in ("EXECUTE", "STREAM") or len(parts) < 3:
+        return
+    task_type, req_id = parts[1].upper(), parts[2]
+    handler = TASK_HANDLERS.get(task_type)
+    if handler and cmd == "STREAM":
+        streamer = getattr(handler, "stream", None)
+        emit(streamer(req_id, parts[3:]) if streamer else f"ERROR Task {task_type} cannot be streamed")
+    elif handler: emit(handler(req_id, parts[3:]))
+    elif task_type in EXTRA_TASKS: emit(f"ERROR Task {task_type} requires extras(\"{EXTRA_TASKS[task_type]}\")")
+    else: emit(f"ERROR Unknown task: {task_type}")
+
+def lane_loop(lane_id, inbox):
+    _lane.id = lane_id
+    _lane.inbox = inbox
+    while True:
+        line = inbox.get()
+        if line is None:
+            break
+        parts = line.split()
+        if parts:
+            run_command(parts)
+
+class StdinInbox:
+    def get(self):
+        line = sys.stdin.readline()
+        if not line:
+            return None
+        lane_id, _, command = line.strip().partition(" ")
+        return command if lane_id.startswith("@") else lane_id
+
+
+def single_lane_loop():
+    _lane.id = "0"
+    _lane.inbox = StdinInbox()
+    while True:
+        line = _lane.inbox.get()
+        if line is None or line.upper() == "EXIT":
+            break
+        parts = line.split()
+        if parts:
+            run_command(parts)
+
 def daemon_loop():
     print("READY", flush=True)
+    if LANE_THREADS == 1:
+        single_lane_loop()
+        return
+    lanes = {}
     while True:
         line = sys.stdin.readline()
         if not line: break
-        parts = line.strip().split()
-        if not parts: continue
-        cmd = parts[0].upper()
-        if cmd == "EXIT": break
-        if cmd in ("EXECUTE", "STREAM") and len(parts) >= 3:
-            task_type, req_id = parts[1].upper(), parts[2]
-            handler = TASK_HANDLERS.get(task_type)
-            if handler and cmd == "STREAM":
-                streamer = getattr(handler, "stream", None)
-                print(streamer(req_id, parts[3:]) if streamer else f"ERROR Task {task_type} cannot be streamed", flush=True)
-            elif handler: print(handler(req_id, parts[3:]), flush=True)
-            elif task_type in EXTRA_TASKS: print(f"ERROR Task {task_type} requires extras(\"{EXTRA_TASKS[task_type]}\")", flush=True)
-            else: print(f"ERROR Unknown task: {task_type}", flush=True)
+        lane_id, _, command = line.strip().partition(" ")
+        if command.upper() == "EXIT" or line.strip().upper() == "EXIT": break
+        if not lane_id.startswith("@") or not command:
+            continue
+        if lane_id not in lanes:
+            inbox = queue.Queue()
+            thread = threading.Thread(target=lane_loop, args=(lane_id[1:], inbox), daemon=True)
+            thread.start()
+            lanes[lane_id] = (inbox, thread)
+        lanes[lane_id][0].put(command)
+    for inbox, _ in lanes.values():
+        inbox.put(None)
+    for _, thread in lanes.values():
+        thread.join()
 
 if __name__ == "__main__":
     initialize_models()

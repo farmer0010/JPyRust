@@ -30,6 +30,7 @@ public class JPyRustAutoConfiguration {
         JPyRustBridge bridge = new JPyRustBridge(properties.getInstanceId())
                 .pythonVersion(properties.getPythonVersion())
                 .workers(properties.getWorkers())
+                .threads(properties.getThreads())
                 .timeouts(properties.getStartupTimeout(), properties.getTaskTimeout())
                 .model(properties.getModel(), properties.getConfidence())
                 .whisperModel(properties.getWhisperModel())

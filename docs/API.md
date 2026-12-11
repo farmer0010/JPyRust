@@ -30,6 +30,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `pythonVersion(String version)` | `"3.11"` | CPython to download: `"3.11"`, `"3.12"`, `"3.13"` or `"3.14"`. A change rebuilds the venv on the next `initialize()`. The built-in extras install on all four with the same pins (torch 2.14). |
 | `python(Path interpreter)` | downloaded CPython | Builds the venv from an existing interpreter (`--system-site-packages`) instead of downloading one. Overrides `pythonVersion`. |
 | `workers(int count)` | 1 | Number of Python processes. Calls from different threads run in parallel, one per process. |
+| `threads(int count)` | 1 | Calls each worker process runs at the same time, on that many Python threads sharing the process's modules and models. `workers(2).threads(4)` takes up to 8 calls at once in 2 processes. See [Threads in a worker](#threads-in-a-worker). |
 | `devices(String... devices)` | none | One worker per entry, each pinned to a device: `"cuda:N"` sets `CUDA_VISIBLE_DEVICES=N` for that worker (the task always sees `cuda:0`), `"mps"` runs on the Apple Silicon GPU (repeat it for several workers sharing that GPU), `"cpu"` hides every GPU. Replaces `workers(n)`; the later of the two calls wins. |
 | `torch(String build)` | `"default"` | Which torch build pip installs when the requirements include `torch`: `"default"` (PyPI), `"cpu"`, a CUDA build such as `"cu121"`, a ROCm build such as `"rocm6.2"`, or `"auto"` (the newest CUDA build the NVIDIA driver supports and that is published for the pinned torch version; `cpu` without an NVIDIA GPU; `default` on macOS). A change rebuilds the venv. |
 | `timeouts(Duration startup, Duration task)` | 600 s, 300 s | Startup covers interpreter start and module import (model loading). A task that exceeds its timeout kills the worker. |
@@ -39,6 +40,15 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `llmBackend(String backend)` | `transformers` | How the `llm` extra runs the model: `transformers` (PyTorch on CUDA, MPS or CPU) or `mlx` (Apple's mlx-lm, Apple Silicon only; `initialize()` throws elsewhere). See [MLX on Apple Silicon](#mlx-on-apple-silicon). |
 
 `initialize(String workDirectory)` uses a different directory than `~/.jpyrust/<id>`. The longer `initialize(workDir, modelPath, confidence[, memoryKey[, whisperModelPath]])` overloads remain for 1.x code; prefer `model(...)` and `whisperModel(...)`.
+
+## Threads in a worker
+
+`threads(n)` lets one Python process take n calls at once, each on its own Python thread, so a model loaded at startup is in memory once instead of once per process.
+
+* Work in C extensions that release the GIL (numpy, PyTorch, most of the scientific stack) runs in parallel on the threads. Pure Python code runs one thread at a time unless the interpreter is free-threaded. On an Apple M5 four threads of a numpy task gave 2.4× the calls of one thread.
+* Task code runs concurrently, so module-level state it changes needs a lock.
+* A crash or timeout restarts the whole process: calls running on its other threads fail with `WorkerCrashedException`, and the next calls start a new process.
+* Each thread has its own shared-memory buffers, and streams on different threads are independent.
 
 ## Calling tasks
 
@@ -278,6 +288,7 @@ Every setting that depends on the machine can be set when the application starts
 | `jpyrust.torch` | `JPYRUST_TORCH` | `torch(...)` |
 | `jpyrust.devices` (comma-separated) | `JPYRUST_DEVICES` | `devices(...)` |
 | `jpyrust.workers` | `JPYRUST_WORKERS` | `workers(...)` |
+| `jpyrust.threads` | `JPYRUST_THREADS` | `threads(...)` |
 | `jpyrust.llm-backend` | `JPYRUST_LLM_BACKEND` | `llmBackend(...)` |
 
 ```bash
@@ -355,6 +366,7 @@ jpyrust:
 | `jpyrust.python-version` | `3.11` | `pythonVersion(String)` |
 | `jpyrust.python` | none | `python(Path)` |
 | `jpyrust.workers` | `1` | `workers(int)` |
+| `jpyrust.threads` | `1` | `threads(int)` |
 | `jpyrust.devices` | none | `devices(...)`, a list |
 | `jpyrust.torch` | `default` | `torch(String)` |
 | `jpyrust.startup-timeout`, `jpyrust.task-timeout` | `600s`, `300s` | `timeouts(...)` |
