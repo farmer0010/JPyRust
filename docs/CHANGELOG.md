@@ -1,6 +1,7 @@
 # Changelog
 
 * **Unreleased**
+    * **Feature:** `pythonVersion("3.14t")` downloads free-threaded CPython 3.14 (no GIL), so with `threads(n)` pure Python code also runs in parallel inside one worker process. On an Apple M5 one 3.14t process with `threads(4)` served 820 CPU-bound calls/s, against 922 for four processes with `workers(4)`.
     * **Feature:** `threads(n)` (`jpyrust.threads`, `-Djpyrust.threads`) lets each worker process run n calls at once on Python threads that share its modules and loaded models, instead of one process per concurrent call. Work in C extensions that release the GIL runs in parallel (numpy: 2.4× with four threads on an Apple M5). A crash or timeout restarts the process for all its threads.
     * **Fix:** `llmBackend("mlx")` had no effect in 3.2.0: the worker did not pass the setting to the `llm` extra, which kept running on transformers. It now runs on mlx-lm, and the test checks the loaded model's backend.
 

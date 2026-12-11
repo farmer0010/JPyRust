@@ -41,6 +41,7 @@ public class TorchBuildsTest {
         assertEquals(Optional.of("2.2.0"), TorchBuilds.pinnedTorch(perPython, "3.12"));
         assertEquals(Optional.of("2.14.1"), TorchBuilds.pinnedTorch(perPython, "3.13"));
         assertEquals(Optional.of("2.14.1"), TorchBuilds.pinnedTorch(perPython, "3.14"));
+        assertEquals(Optional.of("2.14.1"), TorchBuilds.pinnedTorch(perPython, "3.14t"));
         assertEquals(Optional.of("2.2.0"), TorchBuilds.pinnedTorch(perPython, null));
     }
 

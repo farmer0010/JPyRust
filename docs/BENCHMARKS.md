@@ -24,6 +24,16 @@ Apple M5 (10 cores), macOS, OpenJDK 17.0.18, CPython 3.11.18, JMH 1.36, 2026-12-
 
 The HTTP server has one process, so its threads share one GIL and four callers get about one core of Python. `workers(4)` runs four Python processes and scales 3.0× on four callers.
 
+**The same loop in one free-threaded process** (`FreeThreadedThroughputBenchmark`, `pythonVersion("3.14t")`, four Java threads, 2026-12-11)
+
+| Setup | Python processes | Calls per second |
+| --- | --- | --- |
+| JPyRust 3.14t, `threads(1)` | 1 | 255 ± 63 |
+| JPyRust 3.14t, `threads(4)` | 1 | 820 ± 82 |
+| JPyRust 3.11, `workers(4)`, same run | 4 | 922 ± 25 |
+
+Without a GIL, four threads in one process scale 3.2× and reach 89% of four processes, with the modules and any loaded model in memory once.
+
 **Arrays, one caller** (`ArrayBenchmark`, a float32 array multiplied by 2 in numpy and returned, measured from Java `float[]` to Java `float[]`, 2026-12-05)
 
 | Values | JPyRust `NDArray` p50 / p99 | Python HTTP server with JSON p50 / p99 | JPyRust is |
