@@ -27,7 +27,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `requirements(Path file)` | bundled `requirements.txt` (`numpy`) | pip requirements for the worker environment. A change re-runs `pip install` on the next `initialize()`. |
 | `extras(String... names)` | none | Adds built-in task bundles: `vision` (YOLO, EDGE_DETECT), `audio` (WHISPER), `ml` (NLP_TEXTBLOB, REGRESSION), `llm` (LLM). Their requirements are appended. Unknown names throw `IllegalArgumentException`. |
 | `moduleDir(Path dir)` | none | Every `*.py` in the directory is imported at worker start. Can be called more than once. |
-| `pythonVersion(String version)` | `"3.11"` | CPython to download: `"3.11"`, `"3.12"`, `"3.13"` or `"3.14"`. A change rebuilds the venv on the next `initialize()`. The built-in extras install on all four with the same pins (torch 2.14). |
+| `pythonVersion(String version)` | `"3.11"` | CPython to download: `"3.11"`, `"3.12"`, `"3.13"`, `"3.14"`, or `"3.14t"` (free-threaded, no GIL; see [Threads in a worker](#threads-in-a-worker)). A change rebuilds the venv on the next `initialize()`. The built-in extras install on 3.11–3.14 with the same pins (torch 2.14); they are not tested on 3.14t. |
 | `python(Path interpreter)` | downloaded CPython | Builds the venv from an existing interpreter (`--system-site-packages`) instead of downloading one. Overrides `pythonVersion`. |
 | `workers(int count)` | 1 | Number of Python processes. Calls from different threads run in parallel, one per process. |
 | `threads(int count)` | 1 | Calls each worker process runs at the same time, on that many Python threads sharing the process's modules and models. `workers(2).threads(4)` takes up to 8 calls at once in 2 processes. See [Threads in a worker](#threads-in-a-worker). |
@@ -45,7 +45,8 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 
 `threads(n)` lets one Python process take n calls at once, each on its own Python thread, so a model loaded at startup is in memory once instead of once per process.
 
-* Work in C extensions that release the GIL (numpy, PyTorch, most of the scientific stack) runs in parallel on the threads. Pure Python code runs one thread at a time unless the interpreter is free-threaded. On an Apple M5 four threads of a numpy task gave 2.4× the calls of one thread.
+* Work in C extensions that release the GIL (numpy, PyTorch, most of the scientific stack) runs in parallel on the threads. On an Apple M5 four threads of a numpy task gave 2.4× the calls of one thread.
+* Pure Python code runs one thread at a time, unless the interpreter has no GIL: with `pythonVersion("3.14t")` (free-threaded CPython 3.14) it runs in parallel too. On an Apple M5, one 3.14t process with `threads(4)` served 820 CPU-bound calls/s, against 922 for four 3.11 processes with `workers(4)` ([benchmarks](BENCHMARKS.md)). Packages need free-threaded (`cp314t`) wheels; numpy and torch publish them.
 * Task code runs concurrently, so module-level state it changes needs a lock.
 * A crash or timeout restarts the whole process: calls running on its other threads fail with `WorkerCrashedException`, and the next calls start a new process.
 * Each thread has its own shared-memory buffers, and streams on different threads are independent.

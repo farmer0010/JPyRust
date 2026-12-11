@@ -31,7 +31,8 @@ final class PythonProvisioner {
             "3.11", "3.11.18",
             "3.12", "3.12.16",
             "3.13", "3.13.18",
-            "3.14", "3.14.10");
+            "3.14", "3.14.10",
+            "3.14t", "3.14.10");
     static final Map<String, String> STANDALONE_SHA256 = Map.ofEntries(
             Map.entry("3.11.18-aarch64-apple-darwin", "73f1ed14486aa278d331e95f7d6d452f5cfb69d90b418e26e62fd4846d53557d"),
             Map.entry("3.11.18-x86_64-apple-darwin", "9ff3ea8df9037e692939a3f2348f5fd760239ab8eb9d0d2d11d099457dda63a0"),
@@ -60,7 +61,14 @@ final class PythonProvisioner {
             Map.entry("3.14.10-x86_64-unknown-linux-gnu", "3fe0d7c0538eb5d190c34582992d26230532551355cbd789fabc6591621cfc07"),
             Map.entry("3.14.10-x86_64-unknown-linux-musl", "f62b3abda3feae720ace6a9180ef4ea761a62e60917247d6b622cf69caab239d"),
             Map.entry("3.14.10-aarch64-unknown-linux-musl", "04059957a8a5d4fb858f26191cc6d193428de6f914ebfbe0591aee0bd29ff13f"),
-            Map.entry("3.14.10-x86_64-pc-windows-msvc", "b9bee0a6f590914a495a8305701951e543b4475bb620d11661b49052b990456b"));
+            Map.entry("3.14.10-x86_64-pc-windows-msvc", "b9bee0a6f590914a495a8305701951e543b4475bb620d11661b49052b990456b"),
+            Map.entry("3.14.10-aarch64-apple-darwin-freethreaded", "6a34150373dc4ec334518badfc210bac0ce31aef1df216a87db4aadda397200a"),
+            Map.entry("3.14.10-x86_64-apple-darwin-freethreaded", "5281317d85a3c5ea20f8252e2f4f3c1eac466f957e2ac81153b4a68ae65f6efb"),
+            Map.entry("3.14.10-aarch64-unknown-linux-gnu-freethreaded", "259969745d1c37d1893033a1ae3478b62b1add8e1c22e811981dcfca1c859d8d"),
+            Map.entry("3.14.10-x86_64-unknown-linux-gnu-freethreaded", "5cdd0e655393fa3ac2c361665fcc6bf518f075ac8d82dfa1d74c278a1aa59e7c"),
+            Map.entry("3.14.10-x86_64-unknown-linux-musl-freethreaded", "d498c8254eaca66eef4a58d5a6e08aaa44b1ab3204a2ed5456ce826ab44ffe5e"),
+            Map.entry("3.14.10-aarch64-unknown-linux-musl-freethreaded", "6265d1d81393968d6ef71e476f445f5c42064dc12bf969089cbfec3725f6aab8"),
+            Map.entry("3.14.10-x86_64-pc-windows-msvc-freethreaded", "b133944c3c8ce5d78afea2d0e8e3f9653f6e70becd2e21defeacdbcd51f64e2c"));
 
     private final Path requirementsFile;
     private final Path pythonInterpreter;
@@ -186,6 +194,10 @@ final class PythonProvisioner {
         return Paths.get(System.getProperty("user.home"), ".jpyrust", "cache");
     }
 
+    private boolean freeThreaded() {
+        return pythonVersion.endsWith("t");
+    }
+
     private Path standalonePython() throws Exception {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         boolean isWindows = os.contains("win");
@@ -193,12 +205,13 @@ final class PythonProvisioner {
         String triple = arch + (isWindows ? "-pc-windows-msvc" : os.contains("mac") ? "-apple-darwin"
                 : NativeLoader.isMusl() ? "-unknown-linux-musl" : "-unknown-linux-gnu");
         String version = STANDALONE_PYTHON.get(pythonVersion);
-        String sha256 = STANDALONE_SHA256.get(version + "-" + triple);
+        String variant = freeThreaded() ? "-freethreaded" : "";
+        String sha256 = STANDALONE_SHA256.get(version + "-" + triple + variant);
         if (sha256 == null) {
             throw new JPyRustException("No Python " + pythonVersion + " download for " + triple
                     + "; pass python(Path) to use an installed interpreter");
         }
-        String name = "cpython-" + version + "+" + STANDALONE_RELEASE + "-" + triple + "-install_only";
+        String name = "cpython-" + version + "+" + STANDALONE_RELEASE + "-" + triple + variant + "-install_only";
         Path home = cacheDir().resolve(name);
         Path python = home.resolve(isWindows ? "python/python.exe" : "python/bin/python3");
         if (Files.exists(python)) {
@@ -275,7 +288,8 @@ final class PythonProvisioner {
         Path interpreterFile = venvDir.resolve(".jpyrust-python");
         String interpreter = pythonInterpreter != null
                 ? "path:" + pythonInterpreter.toAbsolutePath()
-                : "cpython-" + STANDALONE_PYTHON.get(pythonVersion) + "+" + STANDALONE_RELEASE;
+                : "cpython-" + STANDALONE_PYTHON.get(pythonVersion) + "+" + STANDALONE_RELEASE
+                        + (freeThreaded() ? "-freethreaded" : "");
         if (!resolvedTorch.equals(TorchBuilds.DEFAULT)) {
             interpreter += " torch=" + resolvedTorch;
         }
