@@ -339,6 +339,25 @@ def test_arrays_round_trip_through_npy(worker, array):
     assert decoded.dtype.byteorder in "<|=" and decoded.shape == array.shape
 
 
+@pytest.mark.parametrize("kind", ["pandas", "polars", "pyarrow"])
+def test_dataframes_are_sent_as_arrow_streams(worker, kind):
+    pyarrow = pytest.importorskip("pyarrow")
+    import pyarrow.ipc
+    columns = {"id": [1, 2, 3], "name": ["a", "b", "é"], "score": [0.5, 1.5, None]}
+    if kind == "pandas":
+        frame = pytest.importorskip("pandas").DataFrame(columns)
+    elif kind == "polars":
+        frame = pytest.importorskip("polars").DataFrame(columns)
+    else:
+        frame = pyarrow.table(columns)
+    parts = worker.to_output_parts(frame)
+    table = pyarrow.ipc.open_stream(b"".join(bytes(part) for part in parts)).read_all()
+    assert table.column_names == ["id", "name", "score"]
+    assert table.column("name").to_pylist() == ["a", "b", "é"]
+    assert table.column("score").to_pylist()[:2] == [0.5, 1.5]
+    assert table.num_rows == 3
+
+
 def test_npy_written_by_numpy_is_decoded_without_copy(worker):
     import io
     import numpy

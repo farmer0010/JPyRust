@@ -89,7 +89,7 @@ try (Stream<String> tokens = bridge.callStream("TOKENS", "Once upon a time")) {
 * The worker produces the next value only after Java asks for it, so a slow consumer never builds up a backlog in memory. Each value may be any size; large ones go through a file.
 * A stream holds one worker until it ends or is closed. **Always close it** (try-with-resources): closing early tells Python to stop, which runs the generator's `finally` blocks. A stream read to the end returns its worker by itself. A stream dropped without closing is cancelled when it is garbage-collected, with a warning, so the worker eventually comes back, but only as soon as the garbage collector runs.
 * `task-timeout` applies to each value, not to the whole stream. An exception raised in the generator surfaces from `hasNext()`/`next()` as `TaskFailedException`; a timeout or crash as `WorkerTimeoutException` / `WorkerCrashedException`.
-* Yielded values follow the `call` rules: `bytes`, `str`, `numpy.ndarray` (map with `NDArray::fromNpy`) or JSON. A task that returns instead of yielding gives a stream of one element. Calling a generator task with `call` throws `TaskFailedException`.
+* Yielded values follow the `call` rules: `bytes`, `str`, `numpy.ndarray` (map with `NDArray::fromNpy`), a DataFrame (an Arrow IPC stream) or JSON. A task that returns instead of yielding gives a stream of one element. Calling a generator task with `call` throws `TaskFailedException`.
 * `JPyRustTemplate.callStream` records one `jpyrust.calls` timer per stream, when it is closed. In Spring MVC, send each element as a Server-Sent Event with a `ResponseBodyEmitter` or `SseEmitter` (see `examples/spring-boot`). Do not use `StreamingResponseBody`: Spring Framework 7 ignores its `flush()`, so the whole stream would arrive at once.
 
 ## Tracing (OpenTelemetry)
@@ -259,6 +259,19 @@ from jpyrust import task, config
 @task("SCORE")              # name is optional; defaults to the function name, upper-cased
 def score(data: bytes, args: str):
     return {"score": 0.93}   # bytes are returned as-is, str as UTF-8, anything else as JSON
+```
+
+* A returned `numpy.ndarray` is sent as `.npy` (see [Arrays](#arrays)). A returned pandas or Polars DataFrame, or a pyarrow `Table` (anything with `__arrow_c_stream__`), is sent as an [Arrow IPC stream](https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format), which needs `pyarrow` in the requirements. For 100,000 rows of three columns pyarrow writes it in about 1 ms and 3.3 MB, where `DataFrame.to_json` takes 26 ms and 4.4 MB (Apple M5). Read it in Java with [Arrow Java](https://arrow.apache.org/docs/java/), or send one the other way and open it with `pyarrow.ipc.open_stream(data)`:
+
+```java
+byte[] stream = bridge.call("REPORT", new byte[0], "");
+try (BufferAllocator allocator = new RootAllocator();
+     ArrowStreamReader reader = new ArrowStreamReader(new ByteArrayInputStream(stream), allocator)) {
+    while (reader.loadNextBatch()) {
+        VectorSchemaRoot rows = reader.getVectorSchemaRoot();
+        System.out.println(rows.getRowCount() + " rows, first id " + rows.getVector("id").getObject(0));
+    }
+}
 ```
 
 * `data` is the input as `bytes`, `args` is the string passed from Java.

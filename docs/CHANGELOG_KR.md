@@ -1,6 +1,7 @@
 # 변경 이력
 
 * **Unreleased**
+    * **기능:** 작업이 pandas·Polars DataFrame이나 pyarrow `Table`을 반환하면 Arrow IPC 스트림으로 보냅니다. Java에서는 Arrow Java로 읽습니다. 지금까지는 DataFrame을 반환하면 직렬화에 실패했습니다. 10만 행 기준 pyarrow가 약 1ms, 3.3MB로 쓰고, `DataFrame.to_json`은 26ms, 4.4MB입니다.
     * **기능:** `threads(n)`(`jpyrust.threads`, `-Djpyrust.threads`)으로 워커 프로세스 하나가 호출 n개를 Python 스레드에서 동시에 처리합니다. 스레드들은 모듈과 올려 둔 모델을 함께 써서, 동시 호출마다 프로세스를 띄울 필요가 없습니다. GIL을 푸는 C 확장 작업은 병렬로 돕니다(numpy: Apple M5에서 스레드 4개로 2.4배). 크래시나 타임아웃이 나면 그 프로세스의 모든 스레드가 함께 재시작됩니다.
     * **수정:** 3.2.0의 `llmBackend("mlx")`가 동작하지 않았습니다. 워커가 설정을 `llm` extra에 넘기지 않아 transformers로 돌았습니다. 이제 mlx-lm으로 돌고, 테스트가 실제로 로드된 모델의 백엔드를 확인합니다.
 

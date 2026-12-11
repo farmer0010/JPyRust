@@ -167,7 +167,18 @@ def to_output_parts(result):
     numpy = sys.modules.get("numpy")
     if numpy is not None and isinstance(result, numpy.ndarray):
         return encode_array(result)
+    if hasattr(result, "__arrow_c_stream__"):
+        return [encode_arrow(result)]
     return [json.dumps(result, ensure_ascii=False).encode("utf-8")]
+
+def encode_arrow(result):
+    import pyarrow
+    import pyarrow.ipc
+    table = pyarrow.RecordBatchReader.from_stream(result).read_all()
+    sink = pyarrow.BufferOutputStream()
+    with pyarrow.ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+    return sink.getvalue()
 
 def is_gpu_out_of_memory(e):
     torch = sys.modules.get("torch")
