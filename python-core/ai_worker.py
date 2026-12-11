@@ -104,6 +104,7 @@ def load_user_modules():
         "whisper_model": args.whisper_model,
         "device": DEVICE,
         "llm_model": worker_config.get("llm_model", ""),
+        "llm_backend": worker_config.get("llm_backend", "transformers"),
     })
     global LANE_THREADS
     LANE_THREADS = int(worker_config.get("threads", 1))
