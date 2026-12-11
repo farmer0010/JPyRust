@@ -102,6 +102,7 @@ def load_user_modules():
         "whisper_model": args.whisper_model,
         "device": DEVICE,
         "llm_model": worker_config.get("llm_model", ""),
+        "llm_backend": worker_config.get("llm_backend", "transformers"),
     })
     extras_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extras")
     for extra in worker_config.get("extras", []):
