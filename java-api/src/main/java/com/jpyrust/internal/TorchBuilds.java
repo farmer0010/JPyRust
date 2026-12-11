@@ -70,7 +70,7 @@ public final class TorchBuilds {
         if (!marker.find()) {
             return true;
         }
-        String[] parts = pythonVersion.split("\\.");
+        String[] parts = pythonVersion.replaceAll("t$", "").split("\\.");
         int actual = Integer.parseInt(parts[0]) * 100 + Integer.parseInt(parts[1]);
         int bound = Integer.parseInt(marker.group(2)) * 100 + Integer.parseInt(marker.group(3));
         return switch (marker.group(1)) {

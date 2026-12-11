@@ -29,6 +29,16 @@ final class BenchEnv {
         return bridge;
     }
 
+    static JPyRustBridge freeThreadedBridge(int threads) throws Exception {
+        Path tasks = Files.createDirectories(ROOT.resolve("tasks"));
+        copy("bench_tasks.py", tasks.resolve("bench_tasks.py"));
+        Path requirements = Files.writeString(ROOT.resolve("requirements-314t.txt"), "");
+        JPyRustBridge bridge = new JPyRustBridge("bench-314t").pythonVersion("3.14t").requirements(requirements)
+                .moduleDir(tasks).threads(threads);
+        bridge.initialize(ROOT.resolve("work-314t").toString());
+        return bridge;
+    }
+
     static Process httpServer() throws Exception {
         return pythonServer("http_server.py");
     }

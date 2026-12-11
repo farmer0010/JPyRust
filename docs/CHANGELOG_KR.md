@@ -1,6 +1,7 @@
 # 변경 이력
 
 * **Unreleased**
+    * **기능:** `pythonVersion("3.14t")`로 GIL이 없는 free-threaded CPython 3.14를 내려받습니다. `threads(n)`과 함께 쓰면 순수 Python 코드도 워커 프로세스 하나 안에서 병렬로 돕니다. Apple M5에서 3.14t 프로세스 하나에 `threads(4)`로 CPU 작업을 초당 820건 처리했고, `workers(4)`로 프로세스 4개를 쓴 경우는 922건이었습니다.
     * **기능:** `threads(n)`(`jpyrust.threads`, `-Djpyrust.threads`)으로 워커 프로세스 하나가 호출 n개를 Python 스레드에서 동시에 처리합니다. 스레드들은 모듈과 올려 둔 모델을 함께 써서, 동시 호출마다 프로세스를 띄울 필요가 없습니다. GIL을 푸는 C 확장 작업은 병렬로 돕니다(numpy: Apple M5에서 스레드 4개로 2.4배). 크래시나 타임아웃이 나면 그 프로세스의 모든 스레드가 함께 재시작됩니다.
 
 * **v3.2.0**
