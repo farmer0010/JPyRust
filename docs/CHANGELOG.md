@@ -1,6 +1,6 @@
 # Changelog
 
-* **Unreleased**
+* **v3.3.0**
     * **Feature:** `pythonVersion("3.14t")` downloads free-threaded CPython 3.14 (no GIL), so with `threads(n)` pure Python code also runs in parallel inside one worker process. On an Apple M5 one 3.14t process with `threads(4)` served 820 CPU-bound calls/s, against 922 for four processes with `workers(4)`.
     * **Feature:** A task that returns a pandas or Polars DataFrame or a pyarrow `Table` sends it as an Arrow IPC stream, which Java reads with Arrow Java. Before, a DataFrame failed to serialize. For 100,000 rows pyarrow writes it in about 1 ms and 3.3 MB, against 26 ms and 4.4 MB for `DataFrame.to_json`.
     * **Feature:** `threads(n)` (`jpyrust.threads`, `-Djpyrust.threads`) lets each worker process run n calls at once on Python threads that share its modules and loaded models, instead of one process per concurrent call. Work in C extensions that release the GIL runs in parallel (numpy: 2.4× with four threads on an Apple M5). A crash or timeout restarts the process for all its threads.
