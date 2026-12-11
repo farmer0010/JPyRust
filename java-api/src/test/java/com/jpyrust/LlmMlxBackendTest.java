@@ -1,8 +1,10 @@
 package com.jpyrust;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Iterator;
 import java.util.List;
@@ -21,16 +23,29 @@ public class LlmMlxBackendTest {
 
     private static final String MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct";
 
+    private static final String BACKEND_TASK = String.join("\n",
+            "import sys",
+            "from jpyrust import task",
+            "",
+            "",
+            "@task(\"BACKEND\")",
+            "def backend(data, args):",
+            "    llm = sys.modules[\"jpyrust_extra_llm\"]",
+            "    return f\"{llm.backend} {type(llm.model).__module__.split('.')[0]}\"",
+            "");
+
     @TempDir(cleanup = CleanupMode.NEVER)
     static Path dir;
 
     static JPyRustBridge bridge;
 
     @BeforeAll
-    static void start() {
+    static void start() throws Exception {
         assumeTrue(System.getProperty("os.name").toLowerCase().contains("mac")
                 && System.getProperty("os.arch").equals("aarch64"), "mlx needs Apple Silicon");
-        bridge = new JPyRustBridge("llm_mlx_test").extras("llm").llmModel(MODEL).llmBackend("mlx");
+        Path modules = Files.createDirectories(dir.resolve("tasks"));
+        Files.writeString(modules.resolve("backend_task.py"), BACKEND_TASK);
+        bridge = new JPyRustBridge("llm_mlx_test").extras("llm").llmModel(MODEL).llmBackend("mlx").moduleDir(modules);
         bridge.initialize(dir.resolve("work").toString());
     }
 
@@ -39,6 +54,11 @@ public class LlmMlxBackendTest {
         if (bridge != null) {
             bridge.close();
         }
+    }
+
+    @Test
+    public void theModelRunsOnMlx() {
+        assertEquals("mlx mlx_lm", bridge.call("BACKEND", ""));
     }
 
     @Test

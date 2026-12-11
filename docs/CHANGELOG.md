@@ -2,6 +2,7 @@
 
 * **Unreleased**
     * **Feature:** `threads(n)` (`jpyrust.threads`, `-Djpyrust.threads`) lets each worker process run n calls at once on Python threads that share its modules and loaded models, instead of one process per concurrent call. Work in C extensions that release the GIL runs in parallel (numpy: 2.4× with four threads on an Apple M5). A crash or timeout restarts the process for all its threads.
+    * **Fix:** `llmBackend("mlx")` had no effect in 3.2.0: the worker did not pass the setting to the `llm` extra, which kept running on transformers. It now runs on mlx-lm, and the test checks the loaded model's backend.
 
 * **v3.2.0**
     * **Feature:** Spring AI. With Spring AI 2.x on the classpath (Spring Boot 4) and `jpyrust.llm-model` set, the starter registers `JPyRustChatModel`, a `ChatModel` over the `llm` extra: `ChatClient` calls and streams answers from the Hugging Face model in the workers, and cancelling a stream stops generation. It backs off when another `ChatModel` is defined.
