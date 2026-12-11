@@ -287,7 +287,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
                 throw new IllegalStateException("llmBackend(\"mlx\") needs Apple Silicon (macOS on arm64)");
             }
             PythonProvisioner provisioner = new PythonProvisioner(requirementsFile, pythonInterpreter, pythonVersion,
-                    torchBuild, moduleDirs, extras, llmModel, llmBackend, this::log);
+                    torchBuild, moduleDirs, extras, llmModel, llmBackend, threadCount, this::log);
             provisioner.setupEmbeddedPython(workPath);
             resolvedTorch = provisioner.resolvedTorch();
             pythonExe = provisioner.pythonExe();

@@ -129,10 +129,10 @@ def boom(data, args):
 '''
 
 
-def start_daemon(work_dir, module_dir=None, prelude="", extras=(), llm_model=""):
+def start_daemon(work_dir, module_dir=None, prelude="", extras=(), llm_model="", threads=1):
     with open(os.path.join(work_dir, "worker.json"), "w", encoding="utf-8") as f:
         json.dump({"extras": list(extras), "module_dirs": [str(module_dir)] if module_dir else [],
-                   "llm_model": llm_model}, f)
+                   "llm_model": llm_model, "threads": threads}, f)
     script = (
         prelude
         + "import runpy, sys\n"
@@ -211,7 +211,7 @@ def test_lanes_run_at_the_same_time_and_answer_with_their_lane(tmp_path):
     modules = tmp_path / "sleepy"
     modules.mkdir()
     (modules / "sleepy_tasks.py").write_text(SLEEPY_MODULE, encoding="utf-8")
-    proc = start_daemon(work_dir, modules)
+    proc = start_daemon(work_dir, modules, threads=3)
     try:
         assert lane_line(proc) == "READY"
         for lane, request_id in ((0, "a"), (1, "b"), (2, "c")):

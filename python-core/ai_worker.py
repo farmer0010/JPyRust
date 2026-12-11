@@ -105,6 +105,8 @@ def load_user_modules():
         "device": DEVICE,
         "llm_model": worker_config.get("llm_model", ""),
     })
+    global LANE_THREADS
+    LANE_THREADS = int(worker_config.get("threads", 1))
     extras_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extras")
     for extra in worker_config.get("extras", []):
         load_module_file(f"jpyrust_extra_{extra}", os.path.join(extras_dir, f"{extra}.py"))
@@ -234,7 +236,7 @@ def make_task_handler(fn, name=None):
                 try:
                     for chunk in chunks:
                         emit(f"CHUNK {write_output_data(request_id, to_output_parts(chunk), out_info)}")
-                        if _lane.inbox.get().strip().upper() != "NEXT":
+                        if (_lane.inbox.get() or "").strip().upper() != "NEXT":
                             break
                 finally:
                     getattr(chunks, "close", lambda: None)()
@@ -245,6 +247,7 @@ def make_task_handler(fn, name=None):
     handle.stream = stream
     return handle
 
+LANE_THREADS = 1
 _lane = threading.local()
 _output_lock = threading.Lock()
 
@@ -357,8 +360,31 @@ def lane_loop(lane_id, inbox):
         if parts:
             run_command(parts)
 
+class StdinInbox:
+    def get(self):
+        line = sys.stdin.readline()
+        if not line:
+            return None
+        lane_id, _, command = line.strip().partition(" ")
+        return command if lane_id.startswith("@") else lane_id
+
+
+def single_lane_loop():
+    _lane.id = "0"
+    _lane.inbox = StdinInbox()
+    while True:
+        line = _lane.inbox.get()
+        if line is None or line.upper() == "EXIT":
+            break
+        parts = line.split()
+        if parts:
+            run_command(parts)
+
 def daemon_loop():
     print("READY", flush=True)
+    if LANE_THREADS == 1:
+        single_lane_loop()
+        return
     lanes = {}
     while True:
         line = sys.stdin.readline()
