@@ -19,6 +19,7 @@ public class JPyRustProperties {
     private String torch = "default";
     private List<String> devices = new ArrayList<>();
     private int workers = 1;
+    private int threads = 1;
     private Duration startupTimeout = Duration.ofSeconds(600);
     private Duration taskTimeout = Duration.ofSeconds(300);
     private String model = "yolov8n.pt";
@@ -153,6 +154,14 @@ public class JPyRustProperties {
 
     public void setLlmModel(String llmModel) {
         this.llmModel = llmModel;
+    }
+
+    public int getThreads() {
+        return threads;
+    }
+
+    public void setThreads(int threads) {
+        this.threads = threads;
     }
 
     public String getLlmBackend() {

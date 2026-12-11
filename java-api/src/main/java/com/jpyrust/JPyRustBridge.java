@@ -69,6 +69,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     private Duration startupTimeout = Duration.ofSeconds(600);
     private Duration taskTimeout = Duration.ofSeconds(300);
     private int workerCount = 1;
+    private int threadCount = 1;
     private final List<JPyRustBridge> extraWorkers = new ArrayList<>();
     private BlockingQueue<JPyRustBridge> idleWorkers;
     private ExecutorService asyncExecutor;
@@ -173,6 +174,15 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    public synchronized JPyRustBridge threads(int count) {
+        requireNotInitialized("threads");
+        if (count < 1) {
+            throw new IllegalArgumentException("threads must be at least 1");
+        }
+        this.threadCount = count;
+        return this;
+    }
+
     public synchronized JPyRustBridge devices(String... devices) {
         requireNotInitialized("devices");
         if (devices.length == 0) {
@@ -213,6 +223,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
                         .filter(device -> !device.isEmpty()).toArray(String[]::new)));
         override("jpyrust.workers", "JPYRUST_WORKERS").ifPresent(value -> workers(Integer.parseInt(value.trim())));
         override("jpyrust.llm-backend", "JPYRUST_LLM_BACKEND").ifPresent(this::llmBackend);
+        override("jpyrust.threads", "JPYRUST_THREADS").ifPresent(value -> threads(Integer.parseInt(value.trim())));
     }
 
     private static boolean isAppleSilicon() {
@@ -285,22 +296,24 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             try {
                 long startupMs = startupTimeout.toMillis();
                 long taskMs = taskTimeout.toMillis();
+                int lanes = laneCount();
                 initNative(workDir, workDir, modelPath, confidence, memoryKey, whisperModelPath, startupMs, taskMs,
-                        deviceOf(0));
-                idleWorkers = new ArrayBlockingQueue<>(workerCount);
+                        deviceOf(0), null);
+                idleWorkers = new ArrayBlockingQueue<>(lanes);
                 idleWorkers.add(this);
-                for (int i = 1; i < workerCount; i++) {
-                    JPyRustBridge worker = new JPyRustBridge(instanceId);
-                    worker.initNative(workDir, workDir, modelPath, confidence, newMemoryKey(), whisperModelPath,
-                            startupMs, taskMs, deviceOf(i));
-                    extraWorkers.add(worker);
-                    idleWorkers.add(worker);
+                for (int i = 1; i < lanes; i++) {
+                    int worker = i / threadCount;
+                    JPyRustBridge sameProcess = i % threadCount == 0 ? null : lane(worker * threadCount);
+                    JPyRustBridge lane = new JPyRustBridge(instanceId);
+                    lane.initNative(workDir, workDir, modelPath, confidence, newMemoryKey(), whisperModelPath,
+                            startupMs, taskMs, deviceOf(worker), sameProcess);
+                    extraWorkers.add(lane);
+                    idleWorkers.add(lane);
                 }
                 initialized = true;
-                long[] pointers = new long[workerCount];
-                pointers[0] = nativePtr;
-                for (int i = 1; i < workerCount; i++) {
-                    pointers[i] = extraWorkers.get(i - 1).nativePtr;
+                long[] pointers = new long[lanes];
+                for (int i = 0; i < lanes; i++) {
+                    pointers[i] = lane(i).nativePtr;
                 }
                 resources = new Resources(instanceId, pointers);
                 cleanable = CLEANER.register(this, resources);
@@ -314,6 +327,14 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         } catch (Exception e) {
             throw new JPyRustException("Failed to initialize JPyRustBridge", e);
         }
+    }
+
+    private int laneCount() {
+        return workerCount * threadCount;
+    }
+
+    private JPyRustBridge lane(int index) {
+        return index == 0 ? this : extraWorkers.get(index - 1);
     }
 
     private String deviceOf(int worker) {
@@ -331,7 +352,8 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     private native void initNative(String workDir, String sourceScriptDir, String modelPath, float confidence,
-            String memoryKey, String whisperModelPath, long startupTimeoutMs, long taskTimeoutMs, String device);
+            String memoryKey, String whisperModelPath, long startupTimeoutMs, long taskTimeoutMs, String device,
+            JPyRustBridge sameProcessAs);
 
     private native void closeNative();
 
@@ -374,7 +396,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             }
             if (asyncExecutor == null) {
                 String threadName = "jpyrust-" + instanceId + "-async";
-                asyncExecutor = Executors.newFixedThreadPool(workerCount, runnable -> {
+                asyncExecutor = Executors.newFixedThreadPool(laneCount(), runnable -> {
                     Thread thread = new Thread(runnable, threadName);
                     thread.setDaemon(true);
                     return thread;

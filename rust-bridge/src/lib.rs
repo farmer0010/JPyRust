@@ -7,9 +7,11 @@ use std::fs::File;
 use std::io::{Read, Write, BufRead, BufReader, BufWriter};
 use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::collections::HashMap;
 use std::process::{Command, Child, Stdio, ChildStdin};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 const INITIAL_SHM_SIZE: usize = 1024 * 1024;
@@ -65,57 +67,136 @@ impl DaemonError {
     }
 }
 
-struct PythonDaemon {
-    child: Child,
-    stdin: Option<BufWriter<ChildStdin>>,
-    lines: Receiver<String>,
+type LaneSenders = Arc<Mutex<Option<HashMap<u32, Sender<String>>>>>;
+
+struct DaemonProcess {
+    child: Mutex<Child>,
+    stdin: Mutex<Option<BufWriter<ChildStdin>>>,
+    lanes: LaneSenders,
 }
 
-impl PythonDaemon {
-    fn send(&mut self, line: &str) -> std::io::Result<()> {
-        let stdin = self.stdin.as_mut().ok_or(std::io::ErrorKind::BrokenPipe)?;
-        stdin.write_all(line.as_bytes())?;
+impl DaemonProcess {
+    fn start(mut child: Child) -> Result<(Arc<DaemonProcess>, Receiver<String>), Failure> {
+        let stdin = child.stdin.take().ok_or("Failed to capture stdin")?;
+        let stdout = child.stdout.take().ok_or("Failed to capture stdout")?;
+        let lanes: LaneSenders = Arc::new(Mutex::new(Some(HashMap::new())));
+        let (control_tx, control_rx) = mpsc::channel();
+        let routes = lanes.clone();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => route(&routes, &control_tx, line.trim()),
+                }
+            }
+            *lock(&routes) = None;
+        });
+        let process = DaemonProcess { child: Mutex::new(child), stdin: Mutex::new(Some(BufWriter::new(stdin))), lanes };
+        Ok((Arc::new(process), control_rx))
+    }
+
+    fn attach(&self, lane: u32) -> Receiver<String> {
+        let (tx, rx) = mpsc::channel();
+        if let Some(lanes) = lock(&self.lanes).as_mut() {
+            lanes.insert(lane, tx);
+        }
+        rx
+    }
+
+    fn send(&self, lane: u32, line: &str) -> std::io::Result<()> {
+        let mut stdin = lock(&self.stdin);
+        let stdin = stdin.as_mut().ok_or(std::io::ErrorKind::BrokenPipe)?;
+        write!(stdin, "@{} {}", lane, line)?;
         stdin.flush()
+    }
+
+    fn is_running(&self) -> bool {
+        matches!(lock(&self.child).try_wait(), Ok(None))
+    }
+
+    fn kill(&self) {
+        let mut child = lock(&self.child);
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     // Closing stdin lets the worker leave its loop and exit normally, so Python releases what it holds (a SIGKILL
     // leaves multiprocessing semaphores behind and resource_tracker warns about them). Drop kills it if it is
     // still running after `grace`.
-    fn shut_down(mut self, grace: Duration) -> Option<std::process::ExitStatus> {
-        self.stdin = None;
+    fn shut_down(&self, grace: Duration) -> Option<std::process::ExitStatus> {
+        *lock(&self.stdin) = None;
         let deadline = Instant::now() + grace;
         while Instant::now() < deadline {
-            if let Ok(Some(status)) = self.child.try_wait() {
+            if let Ok(Some(status)) = lock(&self.child).try_wait() {
                 return Some(status);
             }
             std::thread::sleep(Duration::from_millis(20));
         }
         None
     }
+}
 
-    fn wait_for_line<F: Fn(&str) -> bool>(&self, timeout: Duration, accept: F) -> Result<String, DaemonError> {
-        let deadline = Instant::now() + timeout;
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            match self.lines.recv_timeout(remaining) {
-                Ok(line) if accept(&line) => return Ok(line),
-                Ok(_) => {}
-                Err(RecvTimeoutError::Timeout) => {
-                    return Err(DaemonError::Timeout(format!(
-                        "Timed out after {}s waiting for Python daemon",
-                        timeout.as_secs_f64()
-                    )))
-                }
-                Err(RecvTimeoutError::Disconnected) => return Err(DaemonError::Broken("Python daemon closed".to_string())),
+impl Drop for DaemonProcess {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+fn route(routes: &LaneSenders, control: &Sender<String>, line: &str) {
+    if let Some((lane, rest)) = line.strip_prefix('@').and_then(|l| l.split_once(' ')) {
+        if let Ok(lane) = lane.parse::<u32>() {
+            if let Some(tx) = lock(routes).as_ref().and_then(|lanes| lanes.get(&lane)) {
+                let _ = tx.send(rest.to_string());
             }
+            return;
+        }
+    }
+    let _ = control.send(line.to_string());
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn wait_for_line<F: Fn(&str) -> bool>(lines: &Receiver<String>, timeout: Duration, accept: F) -> Result<String, DaemonError> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match lines.recv_timeout(remaining) {
+            Ok(line) if accept(&line) => return Ok(line),
+            Ok(_) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(DaemonError::Timeout(format!(
+                    "Timed out after {}s waiting for Python daemon",
+                    timeout.as_secs_f64()
+                )))
+            }
+            Err(RecvTimeoutError::Disconnected) => return Err(DaemonError::Broken("Python daemon closed".to_string())),
         }
     }
 }
 
-impl Drop for PythonDaemon {
+struct Lane {
+    id: u32,
+    process: Arc<DaemonProcess>,
+    lines: Receiver<String>,
+}
+
+#[derive(Default)]
+struct DaemonGroup {
+    current: Mutex<Option<Arc<DaemonProcess>>>,
+    next_lane: AtomicU32,
+}
+
+// Closing the bridge lets the worker exit on its own; restarts after a timeout or crash still kill it right away.
+impl Drop for DaemonGroup {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Some(process) = lock(&self.current).take() {
+            process.shut_down(SHUTDOWN_GRACE);
+        }
     }
 }
 
@@ -134,7 +215,7 @@ struct OpenStream {
 
 #[derive(Default)]
 struct Session {
-    daemon: Option<PythonDaemon>,
+    daemon: Option<Lane>,
     input: Option<SharedBuffer>,
     output: Option<SharedBuffer>,
     wanted_output: usize,
@@ -145,6 +226,8 @@ struct Session {
 
 struct BridgeState {
     session: Mutex<Session>,
+    group: Arc<DaemonGroup>,
+    lane: u32,
     work_dir: String,
     session_key: String,
     instance_id: String,
@@ -158,14 +241,6 @@ struct BridgeState {
     device: String,
 }
 
-// Closing the bridge lets the worker exit on its own; restarts after a timeout or crash still kill it right away.
-impl Drop for BridgeState {
-    fn drop(&mut self) {
-        if let Some(daemon) = self.lock_session().daemon.take() {
-            daemon.shut_down(SHUTDOWN_GRACE);
-        }
-    }
-}
 
 impl BridgeState {
     // Only called from native methods, so the thread is already attached and this does not attach a new one (jni
@@ -221,7 +296,7 @@ impl BridgeState {
         "python3".to_string()
     }
 
-    fn spawn_python_daemon(&self) -> Result<PythonDaemon, Failure> {
+    fn spawn_python_daemon(&self) -> Result<Arc<DaemonProcess>, Failure> {
         let python_exe = self.find_python_executable();
         let script_path = format!("{}/ai_worker.py", self.work_dir);
 
@@ -244,61 +319,54 @@ impl BridgeState {
             child_cmd.env("CUDA_VISIBLE_DEVICES", self.device.strip_prefix("cuda:").unwrap_or(""));
         }
 
-        let mut child = child_cmd
+        let child = child_cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
             .map_err(|e| format!("Failed to spawn Python daemon: {}", e))?;
+        let (process, control) = DaemonProcess::start(child)?;
 
-        let stdin = child.stdin.take().ok_or("Failed to capture stdin")?;
-        let stdout = child.stdout.take().ok_or("Failed to capture stdout")?;
-
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let mut reader = BufReader::new(stdout);
-            let mut line = String::new();
-            loop {
-                line.clear();
-                match reader.read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        if tx.send(line.trim().to_string()).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-        });
-
-        let daemon = PythonDaemon {
-            child,
-            stdin: Some(BufWriter::new(stdin)),
-            lines: rx,
-        };
-
-        daemon
-            .wait_for_line(self.startup_timeout, |line| line == "READY")
+        wait_for_line(&control, self.startup_timeout, |line| line == "READY")
             .map_err(|e| match e {
                 DaemonError::Timeout(msg) => Failure { class: WORKER_TIMEOUT, message: format!("Python daemon did not become READY: {}", msg) },
                 DaemonError::Task(msg) | DaemonError::Broken(msg) => Failure { class: WORKER_CRASHED, message: format!("Python daemon did not become READY: {}", msg) },
             })?;
 
-        Ok(daemon)
+        Ok(process)
     }
 
     fn lock_session(&self) -> MutexGuard<'_, Session> {
-        self.session.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        lock(&self.session)
     }
 
     fn ensure_daemon(&self, session: &mut Session) -> Result<(), Failure> {
-        if let Some(daemon) = session.daemon.as_mut() {
-            if let Ok(None) = daemon.child.try_wait() {
-                return Ok(());
+        if session.daemon.as_ref().is_some_and(|lane| lane.process.is_running()) {
+            return Ok(());
+        }
+        session.daemon = None;
+        let mut current = lock(&self.group.current);
+        let process = match current.as_ref() {
+            Some(process) if process.is_running() => process.clone(),
+            _ => {
+                let process = self.spawn_python_daemon()?;
+                *current = Some(process.clone());
+                process
+            }
+        };
+        let lines = process.attach(self.lane);
+        session.daemon = Some(Lane { id: self.lane, process, lines });
+        Ok(())
+    }
+
+    fn fail_daemon(&self, session: &mut Session) {
+        if let Some(lane) = session.daemon.take() {
+            lane.process.kill();
+            let mut current = lock(&self.group.current);
+            if current.as_ref().is_some_and(|process| Arc::ptr_eq(process, &lane.process)) {
+                *current = None;
             }
         }
-        session.daemon = Some(self.spawn_python_daemon()?);
-        Ok(())
     }
 
     fn start_daemon(&self) -> Result<(), Failure> {
@@ -307,18 +375,17 @@ impl BridgeState {
     }
 
     fn write_line(&self, session: &mut Session, line: &str) -> Result<(), DaemonError> {
-        let daemon = session.daemon.as_mut().ok_or_else(|| DaemonError::Broken("Python daemon is not running".to_string()))?;
-        let written = daemon.send(line).map_err(|e| DaemonError::Broken(e.to_string()));
+        let lane = session.daemon.as_ref().ok_or_else(|| DaemonError::Broken("Python daemon is not running".to_string()))?;
+        let written = lane.process.send(lane.id, line).map_err(|e| DaemonError::Broken(e.to_string()));
         if written.is_err() {
-            session.daemon = None;
+            self.fail_daemon(session);
         }
         written
     }
 
     fn read_stream_line(&self, session: &mut Session, task_type: &str) -> Result<String, DaemonError> {
-        let daemon = session.daemon.as_ref().ok_or_else(|| DaemonError::Broken("Python daemon is not running".to_string()))?;
-        let result = daemon
-            .wait_for_line(self.task_timeout, |line| {
+        let lane = session.daemon.as_ref().ok_or_else(|| DaemonError::Broken("Python daemon is not running".to_string()))?;
+        let result = wait_for_line(&lane.lines, self.task_timeout, |line| {
                 line.starts_with("CHUNK") || line == "END" || line.starts_with("ERROR")
             })
             .map_err(|e| match e {
@@ -327,7 +394,7 @@ impl BridgeState {
                 other => other,
             });
         if result.is_err() {
-            session.daemon = None;
+            self.fail_daemon(session);
         }
         result
     }
@@ -406,7 +473,7 @@ impl BridgeState {
         }
         if response.starts_with("ERROR") {
             if is_gpu_out_of_memory(&response) {
-                session.daemon = None;
+                self.fail_daemon(session);
             }
             return Err(DaemonError::Task(response).into_failure());
         }
@@ -458,27 +525,26 @@ impl BridgeState {
 
     fn send(&self, session: &mut Session, task_type: &str, request_id: &str, metadata: &str) -> Result<String, DaemonError> {
         self.ensure_daemon(session).map_err(|f| DaemonError::Broken(f.message))?;
-        let result = Self::send_execute_command(session.daemon.as_mut().unwrap(), task_type, request_id, metadata, self.task_timeout);
+        let result = Self::send_execute_command(session.daemon.as_ref().unwrap(), task_type, request_id, metadata, self.task_timeout);
         match &result {
-            Err(DaemonError::Broken(_)) | Err(DaemonError::Timeout(_)) => session.daemon = None,
-            Err(DaemonError::Task(message)) if is_gpu_out_of_memory(message) => session.daemon = None,
+            Err(DaemonError::Broken(_)) | Err(DaemonError::Timeout(_)) => self.fail_daemon(session),
+            Err(DaemonError::Task(message)) if is_gpu_out_of_memory(message) => self.fail_daemon(session),
             _ => {}
         }
         result
     }
 
     fn send_execute_command(
-        daemon: &mut PythonDaemon,
+        lane: &Lane,
         task_type: &str,
         request_id: &str,
         metadata: &str,
         timeout: Duration,
     ) -> Result<String, DaemonError> {
         let command = format!("EXECUTE {} {} {}\n", task_type, request_id, metadata);
-        daemon.send(&command).map_err(|e| DaemonError::Broken(e.to_string()))?;
+        lane.process.send(lane.id, &command).map_err(|e| DaemonError::Broken(e.to_string()))?;
 
-        let response = daemon
-            .wait_for_line(timeout, |line| line.starts_with("DONE") || line.starts_with("ERROR"))
+        let response = wait_for_line(&lane.lines, timeout, |line| line.starts_with("DONE") || line.starts_with("ERROR"))
             .map_err(|e| match e {
                 DaemonError::Timeout(msg) => DaemonError::Timeout(format!("{} (task {}, restarting daemon)", msg, task_type)),
                 DaemonError::Broken(msg) => DaemonError::Broken(format!("{} (task {}, restarting daemon)", msg, task_type)),
@@ -757,6 +823,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
     startup_timeout_ms: jlong,
     task_timeout_ms: jlong,
     device: JString<'local>,
+    same_process_as: JObject<'local>,
 ) {
     run_jni(&mut env, (), |env| {
         let work_dir_str = get_rust_string(env, &work_dir)?;
@@ -775,8 +842,17 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
         let vm = env.get_java_vm().map_err(jerr)?;
         let weak_obj = env.new_weak_ref(&obj).map_err(jerr)?;
 
+        let group = if same_process_as.is_null() {
+            Arc::new(DaemonGroup::default())
+        } else {
+            get_state(env, &same_process_as)?.group.clone()
+        };
+        let lane = group.next_lane.fetch_add(1, Ordering::SeqCst);
+
         let state = Box::new(BridgeState {
             session: Mutex::new(Session::default()),
+            group,
+            lane,
             work_dir: work_dir_str,
             session_key: memory_key_str,
             instance_id: instance_id_str,
@@ -1115,46 +1191,33 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn spawn_fake_daemon(script: &str) -> PythonDaemon {
-        let mut child = Command::new("sh")
+    fn spawn_fake_daemon(script: &str) -> (Lane, Receiver<String>) {
+        let child = Command::new("sh")
             .arg("-c")
             .arg(script)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                match line {
-                    Ok(l) => {
-                        if tx.send(l.trim().to_string()).is_err() {
-                            break;
-                        }
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
-        PythonDaemon { child, stdin: Some(BufWriter::new(stdin)), lines: rx }
+        let (process, control) = DaemonProcess::start(child).ok().unwrap();
+        let lines = process.attach(0);
+        (Lane { id: 0, process, lines }, control)
     }
 
     #[cfg(unix)]
     #[test]
     fn wait_for_line_skips_noise_until_match() {
-        let daemon = spawn_fake_daemon("echo noise; echo READY; sleep 5");
-        let line = daemon.wait_for_line(Duration::from_secs(5), |l| l == "READY").unwrap();
+        let (_lane, control) = spawn_fake_daemon("echo noise; echo READY; sleep 5");
+        let line = wait_for_line(&control, Duration::from_secs(5), |l| l == "READY").unwrap();
         assert_eq!(line, "READY");
     }
 
     #[cfg(unix)]
     #[test]
     fn wait_for_line_times_out_on_silent_daemon() {
-        let daemon = spawn_fake_daemon("sleep 5");
+        let (lane, _control) = spawn_fake_daemon("sleep 5");
         let started = Instant::now();
-        match daemon.wait_for_line(Duration::from_millis(200), |_| true) {
+        match wait_for_line(&lane.lines, Duration::from_millis(200), |_| true) {
             Err(DaemonError::Timeout(msg)) => assert!(msg.contains("Timed out")),
             other => panic!("expected timeout, got {:?}", other),
         }
@@ -1164,8 +1227,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn wait_for_line_reports_closed_daemon() {
-        let daemon = spawn_fake_daemon("exit 0");
-        match daemon.wait_for_line(Duration::from_secs(5), |_| true) {
+        let (lane, _control) = spawn_fake_daemon("exit 0");
+        match wait_for_line(&lane.lines, Duration::from_secs(5), |_| true) {
             Err(DaemonError::Broken(msg)) => assert_eq!(msg, "Python daemon closed"),
             other => panic!("expected closed daemon, got {:?}", other),
         }
@@ -1174,8 +1237,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn python_error_is_a_task_error() {
-        let mut daemon = spawn_fake_daemon("read _; echo 'ERROR boom'; sleep 5");
-        match BridgeState::send_execute_command(&mut daemon, "YOLO", "req", "meta", Duration::from_secs(5)) {
+        let (lane, _control) = spawn_fake_daemon("read _; echo '@0 ERROR boom'; sleep 5");
+        match BridgeState::send_execute_command(&lane, "YOLO", "req", "meta", Duration::from_secs(5)) {
             Err(DaemonError::Task(msg)) => assert_eq!(msg, "ERROR boom"),
             _ => panic!("expected task error"),
         }
@@ -1184,8 +1247,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn closed_daemon_is_a_broken_error() {
-        let mut daemon = spawn_fake_daemon("read _; exit 0");
-        match BridgeState::send_execute_command(&mut daemon, "YOLO", "req", "meta", Duration::from_secs(5)) {
+        let (lane, _control) = spawn_fake_daemon("read _; exit 0");
+        match BridgeState::send_execute_command(&lane, "YOLO", "req", "meta", Duration::from_secs(5)) {
             Err(DaemonError::Broken(msg)) => assert!(msg.contains("Python daemon closed")),
             _ => panic!("expected broken daemon"),
         }
@@ -1224,8 +1287,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn silent_task_is_a_timeout_error() {
-        let mut daemon = spawn_fake_daemon("read _; sleep 5");
-        match BridgeState::send_execute_command(&mut daemon, "YOLO", "req", "meta", Duration::from_millis(200)) {
+        let (lane, _control) = spawn_fake_daemon("read _; sleep 5");
+        match BridgeState::send_execute_command(&lane, "YOLO", "req", "meta", Duration::from_millis(200)) {
             Err(DaemonError::Timeout(msg)) => assert!(msg.contains("restarting daemon")),
             other => panic!("expected timeout, got {:?}", other),
         }
@@ -1234,8 +1297,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn done_response_is_returned() {
-        let mut daemon = spawn_fake_daemon("read _; echo 'progress'; echo 'DONE 42'; sleep 5");
-        match BridgeState::send_execute_command(&mut daemon, "YOLO", "req", "meta", Duration::from_secs(5)) {
+        let (lane, _control) = spawn_fake_daemon("read _; echo 'progress'; echo '@0 DONE 42'; sleep 5");
+        match BridgeState::send_execute_command(&lane, "YOLO", "req", "meta", Duration::from_secs(5)) {
             Ok(line) => assert_eq!(line, "DONE 42"),
             _ => panic!("expected DONE"),
         }
@@ -1243,18 +1306,29 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn responses_go_to_the_lane_that_asked() {
+        let (lane, _control) = spawn_fake_daemon("read a; read b; echo '@1 DONE 1'; echo '@0 DONE 0'; sleep 5");
+        let other = Lane { id: 1, lines: lane.process.attach(1), process: lane.process.clone() };
+        lane.process.send(0, "EXECUTE A r0 x\n").unwrap();
+        other.process.send(1, "EXECUTE B r1 x\n").unwrap();
+        assert_eq!(wait_for_line(&other.lines, Duration::from_secs(5), |_| true).unwrap(), "DONE 1");
+        assert_eq!(wait_for_line(&lane.lines, Duration::from_secs(5), |_| true).unwrap(), "DONE 0");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn shut_down_lets_the_daemon_exit_on_end_of_input() {
-        let daemon = spawn_fake_daemon("cat > /dev/null; exit 7");
-        let status = daemon.shut_down(Duration::from_secs(5)).expect("daemon should exit on its own");
+        let (lane, _control) = spawn_fake_daemon("cat > /dev/null; exit 7");
+        let status = lane.process.shut_down(Duration::from_secs(5)).expect("daemon should exit on its own");
         assert_eq!(status.code(), Some(7));
     }
 
     #[cfg(unix)]
     #[test]
     fn shut_down_gives_up_on_a_daemon_that_ignores_end_of_input() {
-        let daemon = spawn_fake_daemon("sleep 30");
+        let (lane, _control) = spawn_fake_daemon("sleep 30");
         let started = Instant::now();
-        assert!(daemon.shut_down(Duration::from_millis(200)).is_none());
+        assert!(lane.process.shut_down(Duration::from_millis(200)).is_none());
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

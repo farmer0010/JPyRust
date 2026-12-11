@@ -57,17 +57,17 @@ def test_shared_memory_round_trip_through_daemon(tmp_path, module_dir):
     shm_out = shared_memory.SharedMemory(create=True, size=8)
     proc = start_daemon(work_dir, module_dir)
     try:
-        assert proc.stdout.readline().strip() == "READY"
+        assert lane_line(proc) == "READY"
         shm_in.buf[:2] = b"hi"
-        proc.stdin.write(f"EXECUTE SHOUT r1 SHMEM {shm_in.name} 2 {shm_out.name} 8\n")
+        proc.stdin.write(f"@0 EXECUTE SHOUT r1 SHMEM {shm_in.name} 2 {shm_out.name} 8\n")
         proc.stdin.flush()
-        assert proc.stdout.readline().strip() == "DONE 2"
+        assert lane_line(proc) == "DONE 2"
         assert bytes(shm_out.buf[:2]) == b"HI"
 
         shm_in.buf[:10] = b"abcdefghij"
-        proc.stdin.write(f"EXECUTE SHOUT r2 SHMEM {shm_in.name} 10 {shm_out.name} 8\n")
+        proc.stdin.write(f"@0 EXECUTE SHOUT r2 SHMEM {shm_in.name} 10 {shm_out.name} 8\n")
         proc.stdin.flush()
-        assert proc.stdout.readline().strip() == "DONE 10 FILE"
+        assert lane_line(proc) == "DONE 10 FILE"
         assert read_output_file(work_dir, "r2") == b"ABCDEFGHIJ"
         stop(proc)
         assert "leaked shared_memory" not in proc.stderr.read()
@@ -85,21 +85,21 @@ def test_daemon_status_round_trip(tmp_path):
         text=True,
     )
     try:
-        assert proc.stdout.readline().strip() == "READY"
+        assert lane_line(proc) == "READY"
 
         write_input_file(tmp_path, "req3", b"")
-        proc.stdin.write("EXECUTE STATUS req3 NONE\n")
+        proc.stdin.write("@0 EXECUTE STATUS req3 NONE\n")
         proc.stdin.flush()
-        response = proc.stdout.readline().strip()
+        response = lane_line(proc)
         assert response.startswith("DONE ")
 
         status = json.loads(read_output_file(tmp_path, "req3"))
         assert status["status"] == "UP"
         assert status["instance"] == "pytest"
 
-        proc.stdin.write("EXECUTE NOPE req4\n")
+        proc.stdin.write("@0 EXECUTE NOPE req4\n")
         proc.stdin.flush()
-        assert proc.stdout.readline().strip() == "ERROR Unknown task: NOPE"
+        assert lane_line(proc) == "ERROR Unknown task: NOPE"
 
         proc.stdin.write("EXIT\n")
         proc.stdin.flush()
@@ -150,9 +150,9 @@ def start_daemon(work_dir, module_dir=None, prelude="", extras=(), llm_model="")
 
 def execute(proc, work_dir, task, request_id, payload, args=""):
     write_input_file(work_dir, request_id, payload)
-    proc.stdin.write(f"EXECUTE {task} {request_id} {args}\n")
+    proc.stdin.write(f"@0 EXECUTE {task} {request_id} {args}\n")
     proc.stdin.flush()
-    return proc.stdout.readline().strip()
+    return lane_line(proc)
 
 
 def stop(proc):
@@ -175,7 +175,7 @@ def test_registered_tasks_run_through_daemon(tmp_path, module_dir):
     work_dir.mkdir()
     proc = start_daemon(work_dir, module_dir)
     try:
-        assert proc.stdout.readline().strip() == "READY"
+        assert lane_line(proc) == "READY"
 
         assert execute(proc, work_dir, "ECHO", "r1", "안녕".encode("utf-8"), "a b").startswith("DONE ")
         assert json.loads(read_output_file(work_dir, "r1")) == {"text": "안녕", "args": "a b"}
@@ -192,12 +192,52 @@ def test_registered_tasks_run_through_daemon(tmp_path, module_dir):
             proc.kill()
 
 
+SLEEPY_MODULE = '''
+import threading
+import time
+from jpyrust import task
+
+
+@task("SLEEPY")
+def sleepy(data, args):
+    time.sleep(0.5)
+    return threading.current_thread().name
+'''
+
+
+def test_lanes_run_at_the_same_time_and_answer_with_their_lane(tmp_path):
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    modules = tmp_path / "sleepy"
+    modules.mkdir()
+    (modules / "sleepy_tasks.py").write_text(SLEEPY_MODULE, encoding="utf-8")
+    proc = start_daemon(work_dir, modules)
+    try:
+        assert lane_line(proc) == "READY"
+        for lane, request_id in ((0, "a"), (1, "b"), (2, "c")):
+            write_input_file(work_dir, request_id, b"")
+            proc.stdin.write(f"@{lane} EXECUTE SLEEPY {request_id}\n")
+        proc.stdin.flush()
+        started = time.monotonic()
+        answers = sorted(proc.stdout.readline().strip() for _ in range(3))
+        elapsed = time.monotonic() - started
+
+        assert [answer.split(" ", 1)[0] for answer in answers] == ["@0", "@1", "@2"]
+        assert all(answer.split(" ", 1)[1].startswith("DONE ") for answer in answers)
+        assert elapsed < 1.2
+        assert len({read_output_file(work_dir, r) for r in ("a", "b", "c")}) == 3
+        stop(proc)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
 def test_daemon_starts_without_numpy_or_cv2(tmp_path, module_dir):
     work_dir = tmp_path / "work"
     work_dir.mkdir()
     proc = start_daemon(work_dir, module_dir, prelude="import sys\nsys.modules['numpy'] = None\nsys.modules['cv2'] = None\n")
     try:
-        assert proc.stdout.readline().strip() == "READY"
+        assert lane_line(proc) == "READY"
         assert execute(proc, work_dir, "SHOUT", "r1", b"ok").startswith("DONE ")
         assert read_output_file(work_dir, "r1") == b"OK"
         stop(proc)
@@ -233,7 +273,7 @@ sys.modules["ultralytics"] = fake
 def test_extra_tasks_need_their_extra(tmp_path):
     proc = start_daemon(tmp_path)
     try:
-        assert proc.stdout.readline().strip() == "READY"
+        assert lane_line(proc) == "READY"
         assert execute(proc, tmp_path, "YOLO", "r1", b"") == 'ERROR Task YOLO requires extras("vision")'
         assert execute(proc, tmp_path, "WHISPER", "r2", b"") == 'ERROR Task WHISPER requires extras("audio")'
         stop(proc)
@@ -245,7 +285,7 @@ def test_extra_tasks_need_their_extra(tmp_path):
 def test_vision_extra_registers_edge_detect(tmp_path):
     proc = start_daemon(tmp_path, prelude=FAKE_ULTRALYTICS, extras=["vision"])
     try:
-        assert proc.stdout.readline().strip() == "READY"
+        assert lane_line(proc) == "READY"
         pixels = bytes([0, 0, 0, 255, 255, 255] * 8)
         assert execute(proc, tmp_path, "EDGE_DETECT", "r1", pixels, "4 4 3").startswith("DONE ")
         assert read_output_file(tmp_path, "r1")[:2] == b"\xff\xd8"
@@ -329,7 +369,7 @@ def test_array_tasks_through_daemon(tmp_path):
     numpy.save(stream, numpy.arange(6, dtype="float32").reshape(3, 2))
     proc = start_daemon(work_dir, module_path)
     try:
-        assert proc.stdout.readline().strip() == "READY"
+        assert lane_line(proc) == "READY"
         assert execute(proc, work_dir, "SCALE", "a1", stream.getvalue(), "2").startswith("DONE ")
         result = numpy.load(io.BytesIO(read_output_file(work_dir, "a1")))
         numpy.testing.assert_array_equal(result, numpy.arange(6, dtype="float32").reshape(3, 2) * 2)
@@ -369,7 +409,12 @@ def plain(data, args):
 
 
 def read_line(proc):
-    return proc.stdout.readline().strip()
+    return lane_line(proc)
+
+
+def lane_line(proc):
+    line = proc.stdout.readline().strip()
+    return line[3:] if line.startswith("@0 ") else line
 
 
 def test_streaming_through_daemon(tmp_path):
@@ -383,7 +428,7 @@ def test_streaming_through_daemon(tmp_path):
         assert read_line(proc) == "READY"
 
         write_input_file(work_dir, "s1", b"")
-        proc.stdin.write("STREAM COUNT s1 3\n")
+        proc.stdin.write("@0 STREAM COUNT s1 3\n")
         proc.stdin.flush()
         chunks = []
         while True:
@@ -392,34 +437,34 @@ def test_streaming_through_daemon(tmp_path):
                 break
             assert line.startswith("CHUNK ")
             chunks.append(read_output_file(work_dir, "s1"))
-            proc.stdin.write("NEXT\n")
+            proc.stdin.write("@0 NEXT\n")
             proc.stdin.flush()
         assert chunks == [b"tick 0", b"tick 1", b"tick 2"]
 
         (module_path / "closed.txt").unlink()
         write_input_file(work_dir, "s2", b"")
-        proc.stdin.write("STREAM COUNT s2 1000000\n")
+        proc.stdin.write("@0 STREAM COUNT s2 1000000\n")
         proc.stdin.flush()
         assert read_line(proc).startswith("CHUNK ")
-        proc.stdin.write("CANCEL\n")
+        proc.stdin.write("@0 CANCEL\n")
         proc.stdin.flush()
         assert read_line(proc) == "END"
         assert (module_path / "closed.txt").read_text() == "closed"
 
         write_input_file(work_dir, "s3", b"")
-        proc.stdin.write("STREAM HALFWAY s3\n")
+        proc.stdin.write("@0 STREAM HALFWAY s3\n")
         proc.stdin.flush()
         assert read_line(proc).startswith("CHUNK ")
-        proc.stdin.write("NEXT\n")
+        proc.stdin.write("@0 NEXT\n")
         proc.stdin.flush()
         assert read_line(proc) == "ERROR RuntimeError: broke halfway"
 
         write_input_file(work_dir, "s4", b"abc")
-        proc.stdin.write("STREAM PLAIN s4\n")
+        proc.stdin.write("@0 STREAM PLAIN s4\n")
         proc.stdin.flush()
         assert read_line(proc) == "CHUNK 3"
         assert read_output_file(work_dir, "s4") == b"ABC"
-        proc.stdin.write("NEXT\n")
+        proc.stdin.write("@0 NEXT\n")
         proc.stdin.flush()
         assert read_line(proc) == "END"
 
@@ -428,7 +473,7 @@ def test_streaming_through_daemon(tmp_path):
         assert execute(proc, work_dir, "PLAIN", "s6", b"ok").startswith("DONE ")
 
         write_input_file(work_dir, "s7", b"")
-        proc.stdin.write("STREAM STATUS s7 NONE\n")
+        proc.stdin.write("@0 STREAM STATUS s7 NONE\n")
         proc.stdin.flush()
         assert read_line(proc) == "ERROR Task STATUS cannot be streamed"
         stop(proc)
@@ -498,7 +543,7 @@ sys.modules["transformers"] = fake
 
 def stream(proc, work_dir, task, request_id, payload, cancel_after=None):
     write_input_file(work_dir, request_id, payload)
-    proc.stdin.write(f"STREAM {task} {request_id}\n")
+    proc.stdin.write(f"@0 STREAM {task} {request_id}\n")
     proc.stdin.flush()
     chunks = []
     while True:
@@ -506,7 +551,7 @@ def stream(proc, work_dir, task, request_id, payload, cancel_after=None):
         if not line.startswith("CHUNK "):
             return chunks, line
         chunks.append(read_output_file(work_dir, request_id).decode("utf-8"))
-        proc.stdin.write("CANCEL\n" if len(chunks) == cancel_after else "NEXT\n")
+        proc.stdin.write("@0 CANCEL\n" if len(chunks) == cancel_after else "@0 NEXT\n")
         proc.stdin.flush()
 
 

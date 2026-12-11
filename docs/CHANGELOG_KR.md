@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **기능:** `threads(n)`(`jpyrust.threads`, `-Djpyrust.threads`)으로 워커 프로세스 하나가 호출 n개를 Python 스레드에서 동시에 처리합니다. 스레드들은 모듈과 올려 둔 모델을 함께 써서, 동시 호출마다 프로세스를 띄울 필요가 없습니다. GIL을 푸는 C 확장 작업은 병렬로 돕니다(numpy: Apple M5에서 스레드 4개로 2.4배). 크래시나 타임아웃이 나면 그 프로세스의 모든 스레드가 함께 재시작됩니다.
+
 * **v3.2.0**
     * **기능:** Spring AI 연동. 클래스패스에 Spring AI 2.x가 있고(Spring Boot 4) `jpyrust.llm-model`을 설정하면, starter가 `llm` extra를 쓰는 `ChatModel`인 `JPyRustChatModel`을 등록합니다. `ChatClient`로 워커의 Hugging Face 모델에 묻고 답을 스트리밍할 수 있으며, 스트림을 취소하면 생성도 멈춥니다. 다른 `ChatModel`이 있으면 등록하지 않습니다.
     * **기능:** `llmBackend("mlx")`(`jpyrust.llm-backend`, `-Djpyrust.llm-backend`)로 `llm` extra를 PyTorch MPS 대신 Apple의 mlx-lm으로 돌립니다(Apple Silicon 전용). Apple M5에서 SmolLM2-360M은 2배(초당 153 대 75토큰), Qwen2.5-1.5B는 1.3배(40 대 31토큰) 빠르게 생성하지만 큰 모델은 첫 토큰이 늦어, 기본값은 `transformers`로 둡니다. mlx-lm은 이 백엔드를 고를 때만 설치됩니다.
