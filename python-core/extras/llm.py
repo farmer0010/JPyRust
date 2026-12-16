@@ -1,7 +1,6 @@
 import json
 import threading
 
-import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, StoppingCriteria, StoppingCriteriaList, TextIteratorStreamer
 
 from jpyrust import config, task
@@ -17,6 +16,8 @@ if config.get("llm_model"):
 
             model, tokenizer = load(config["llm_model"])
         else:
+            import torch
+
             tokenizer = AutoTokenizer.from_pretrained(config["llm_model"])
             dtype = torch.float32 if config["device"] == "cpu" else torch.float16
             model = AutoModelForCausalLM.from_pretrained(config["llm_model"], torch_dtype=dtype)
@@ -101,6 +102,8 @@ def generate(data, args):
     errors = []
 
     def run():
+        import torch
+
         try:
             with torch.no_grad():
                 model.generate(**encode(messages).to(model.device), **options)

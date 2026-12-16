@@ -319,7 +319,7 @@ jobs:
         python-version: '3.11'
 
     - name: Install test dependencies
-      run: pip install numpy opencv-python-headless pytest pyarrow pandas polars
+      run: pip install numpy opencv-python-headless pytest pyarrow pandas polars "$(grep "^transformers==" python-core/extras/llm.txt)"
 
     - name: Run pytest
       run: pytest python-core/tests -q
