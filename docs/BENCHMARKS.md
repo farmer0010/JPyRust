@@ -61,7 +61,7 @@ Jep is 2–5× faster than JPyRust because nothing leaves the process. That is t
 ## What this does and does not show
 
 * **Shown:** for in-machine calls, shared memory plus a pipe beats HTTP over loopback at every payload size measured, and `workers(n)` turns CPU-bound Python into multi-core throughput without a separate service.
-* **Not shown:** a binary HTTP encoding such as `.npy` bodies or Arrow would narrow the array gap to the transport difference measured above; JSON was chosen because it is the common default. A production HTTP stack with several worker processes (for example `uvicorn --workers 4`) also scales across cores; JPyRust's advantage there is latency and not having to deploy and operate the service. Jep and GraalPy were not measured.
+* **Not shown:** a binary HTTP encoding such as `.npy` bodies or Arrow would narrow the array gap to the transport difference measured above; JSON was chosen because it is the common default. A production HTTP stack with several worker processes (for example `uvicorn --workers 4`) also scales across cores; JPyRust's advantage there is latency and not having to deploy and operate the service. GraalPy and Pemja were not measured.
 * JMH ran one fork, three 2-second warm-up iterations and five 2-second measurement iterations per case. Results vary with hardware; run them yourself.
 
 ## Running

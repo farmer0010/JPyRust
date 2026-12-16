@@ -35,11 +35,16 @@
 | --- | --- | --- | --- |
 | 배포 | JAR 하나 (2.2MB) | JAR + 서버마다 Python과 네이티브 빌드 (GraalPy는 JAR만 ~160MB) | 서비스를 하나 더 운영 |
 | Python이 죽거나 멈추면 | 워커만 재시작, JVM은 계속 동작 | 네이티브 크래시는 JVM까지 종료, 멈추면 호출 스레드가 막힘 | 서비스가 따로 재시작 |
-| CPU를 쓰는 Python을 N코어로 | `workers(n)` 프로세스 | JVM당 GIL 하나 | 서버 프로세스 여러 개 |
+| CPU를 쓰는 Python을 N코어로 | `workers(n)` 프로세스, 또는 GIL 없는 3.14t 프로세스 하나에서 `threads(n)` | JVM당 GIL 하나 | 서버 프로세스 여러 개 |
 | 호출 지연, 16B 왕복 | p50 10.7µs | p50 2.2µs (Jep) | p50 65µs (HTTP), 82µs (gRPC) |
 | CPython 생태계 전체 | 예 | Jep·Pemja 예, GraalPy 일부 | 예 |
 
-지연 시간은 Apple M5에서 돌린 [JMH 벤치마크](BENCHMARKS.md) 결과이며, 같은 프로세스 방식은 측정하지 않았습니다.
+지연 시간은 Apple M5에서 돌린 [JMH 벤치마크](BENCHMARKS.md) 결과이며, 같은 프로세스 방식 중에서는 Jep만 측정했습니다.
+
+어떤 것을 고를까요:
+* **JPyRust**: 이미 배포하는 Java 서비스 옆에서 Python을 돌릴 때. 의존성 하나로 끝내고 싶고, Python 쪽 크래시나 멈춤(네이티브 확장, GPU 코드, 외부 모델)이 JVM을 끌고 내려가면 안 되며, 같은 프로세스 방식보다 호출당 8µs쯤 더 드는 비용이 실제 작업에 비해 작을 때.
+* **같은 프로세스 방식 (Jep, Pemja)**: 아주 작은 호출을 수백만 번 해서 2µs와 11µs의 차이가 중요하고, Python 코드가 죽지 않는다고 믿을 수 있으며, 서버마다 네이티브 브리지를 빌드해 배포할 수 있을 때.
+* **Python HTTP·gRPC 서비스**: 이 JVM 말고도 같은 Python을 부르는 클라이언트가 있거나, Java 애플리케이션과 따로 확장·배포해야 할 때.
 
 ### 🌟 왜 JPyRust인가요?
 * 📦 **의존성 하나, 설치 불필요**: 모든 OS에서 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)의 체크섬 검증된 CPython을 씁니다. 기본은 3.11이고 `pythonVersion(...)`으로 3.12~3.14를 고를 수 있으며, `~/.jpyrust/cache`에 캐시합니다. glibc 기반 Docker 이미지에서도 그대로 동작합니다.

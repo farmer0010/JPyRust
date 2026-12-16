@@ -35,11 +35,16 @@
 | --- | --- | --- | --- |
 | Deploy | One JAR (2.2 MB) | JAR + Python and native build per host (GraalPy: ~160 MB of JARs) | A second service to run |
 | Python crash or hang | Worker restarted, JVM keeps running | A native crash takes the JVM down; a hang blocks the caller | Service restarts separately |
-| CPU-bound Python on N cores | `workers(n)` processes | One GIL per JVM | Several server processes |
+| CPU-bound Python on N cores | `workers(n)` processes, or `threads(n)` in one free-threaded 3.14t process | One GIL per JVM | Several server processes |
 | Call latency, 16 B round trip | 10.7 µs p50 | 2.2 µs p50 (Jep) | 65 µs p50 (HTTP), 82 µs (gRPC) |
 | Full CPython ecosystem | Yes | Jep/Pemja yes, GraalPy partial | Yes |
 
-Latency from [the JMH benchmarks](docs/BENCHMARKS.md) on an Apple M5; in-process bridges were not measured.
+Latency from [the JMH benchmarks](docs/BENCHMARKS.md) on an Apple M5; of the in-process bridges only Jep was measured.
+
+Which one to pick:
+* **JPyRust** when Python runs next to a Java service you already deploy: you want one dependency, a crash or hang in Python (native extensions, GPU code, third-party models) must not take the JVM down, and a call costing about 8 µs more than in-process is small next to the work it does.
+* **In-process (Jep, Pemja)** when you make millions of very small calls where 2 µs versus 11 µs matters, trust the Python code not to crash, and can build and ship the native bridge for every host.
+* **A Python HTTP or gRPC service** when other clients besides this JVM call the same Python, or it has to scale and deploy separately from the Java application.
 
 ### 🌟 Why JPyRust?
 * 📦 **One dependency, nothing to install**: a checksum-verified CPython from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) on every OS, 3.11 by default or 3.12–3.14 with `pythonVersion(...)`, cached in `~/.jpyrust/cache`. Docker images based on glibc work as-is.
