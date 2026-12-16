@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.lang.management.ManagementFactory;
 import java.lang.management.OperatingSystemMXBean;
@@ -17,16 +18,18 @@ import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Many calls from many threads with failures, crashes and abandoned streams mixed in, then a close() while calls are
@@ -62,15 +65,15 @@ public class SoakTest {
             "        yield str(i)",
             "");
 
-    private static final int WORKERS = 4;
     private static final int THREADS = 8;
     private static final int[] SIZES = {16, 4096, 64 * 1024, 1024 * 1024};
 
     @TempDir(cleanup = CleanupMode.NEVER)
     Path dir;
 
-    @Test
-    public void nothingLeaksOverManyCalls() throws Exception {
+    @ParameterizedTest(name = "workers({0}).threads({1})")
+    @CsvSource({"4, 1", "2, 2"})
+    public void nothingLeaksOverManyCalls(int workers, int threadsPerWorker) throws Exception {
         int calls = Integer.parseInt(System.getenv().getOrDefault("JPYRUST_SOAK_CALLS", "20000"));
         Path modules = Files.createDirectories(dir.resolve("tasks"));
         Files.writeString(modules.resolve("soak_tasks.py"), TASKS);
@@ -79,21 +82,24 @@ public class SoakTest {
                 .requirements(Files.writeString(dir.resolve("requirements.txt"), ""))
                 .moduleDir(modules)
                 .timeouts(Duration.ofSeconds(300), Duration.ofSeconds(30))
-                .workers(WORKERS);
+                .workers(workers)
+                .threads(threadsPerWorker);
         bridge.initialize(work.toString());
 
-        run(bridge, calls / 10); // warm up: buffers grow to their largest size, workers restart once
+        boolean sharedProcess = threadsPerWorker > 1;
+        run(bridge, calls / 10, sharedProcess); // warm up: buffers grow to their largest size, workers restart once
         Snapshot before = Snapshot.take(work);
         long started = System.nanoTime();
-        AtomicInteger restarts = run(bridge, calls);
+        Tally tally = run(bridge, calls, sharedProcess);
         long seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started);
         Snapshot after = Snapshot.take(work);
-        System.out.printf("soak: %d calls in %d s, %d worker crashes; before %s; after %s%n",
-                calls, seconds, restarts.get(), before, after);
+        System.out.printf("soak: workers(%d).threads(%d), %d calls in %d s, %d worker crashes, %d calls lost with a"
+                + " crashed process; before %s; after %s%n", workers, threadsPerWorker, calls, seconds,
+                tally.crashes.get(), tally.sharedCrashes.get(), before, after);
 
-        assertTrue(restarts.get() > 0, "the soak should crash and restart workers");
+        assertTrue(tally.crashes.get() > 0, "the soak should crash and restart workers");
         // A crashed worker comes back on the next call that needs it, so fewer can be alive; more would be orphans.
-        assertTrue(after.pythonProcesses <= WORKERS, "Python processes after " + calls + " calls: " + after);
+        assertTrue(after.pythonProcesses <= workers, "Python processes after " + calls + " calls: " + after);
         assertTrue(after.openFiles - before.openFiles <= 16, "open files grew: " + before + " -> " + after);
         assertTrue(after.heapMb - before.heapMb <= 64, "heap grew: " + before + " -> " + after);
         assertTrue(after.largestWorkerMb - before.largestWorkerMb <= 64, "a worker grew: " + before + " -> " + after);
@@ -103,10 +109,13 @@ public class SoakTest {
         closeWhileCallsAreRunning(bridge);
     }
 
-    /** Runs {@code calls} calls from {@link #THREADS} threads; returns how many workers crashed on purpose. */
-    private static AtomicInteger run(JPyRustBridge bridge, int calls) throws Exception {
+    private record Tally(AtomicInteger crashes, AtomicInteger sharedCrashes) {
+    }
+
+    /** Runs {@code calls} calls from {@link #THREADS} threads and counts the crashes. */
+    private static Tally run(JPyRustBridge bridge, int calls, boolean sharedProcess) throws Exception {
         AtomicInteger next = new AtomicInteger();
-        AtomicInteger crashes = new AtomicInteger();
+        Tally tally = new Tally(new AtomicInteger(), new AtomicInteger());
         ExecutorService threads = Executors.newFixedThreadPool(THREADS);
         try {
             List<Future<?>> done = new ArrayList<>();
@@ -115,7 +124,7 @@ public class SoakTest {
                 done.add(threads.submit(() -> {
                     Random random = new Random(seed);
                     for (int i = next.getAndIncrement(); i < calls; i = next.getAndIncrement()) {
-                        oneCall(bridge, i, random, crashes);
+                        oneCall(bridge, i, random, tally, sharedProcess);
                     }
                     return null;
                 }));
@@ -126,15 +135,38 @@ public class SoakTest {
         } finally {
             threads.shutdownNow();
         }
-        return crashes;
+        return tally;
     }
 
-    private static void oneCall(JPyRustBridge bridge, int i, Random random, AtomicInteger crashes) throws Exception {
+    private static void oneCall(JPyRustBridge bridge, int i, Random random, Tally tally, boolean sharedProcess)
+            throws Exception {
         if (i % 2000 == 1999) {
             assertThrows(WorkerCrashedException.class, () -> bridge.call("EXIT", new byte[0], ""));
-            crashes.incrementAndGet();
-        } else if (i % 500 == 499) {
-            assertThrows(TaskFailedException.class, () -> bridge.call("FAIL", new byte[0], ""));
+            tally.crashes.incrementAndGet();
+            return;
+        }
+        try {
+            otherCall(bridge, i, random);
+        } catch (WorkerCrashedException e) {
+            if (!sharedProcess) {
+                throw e;
+            }
+            tally.sharedCrashes.incrementAndGet();
+        } catch (ExecutionException e) {
+            if (!sharedProcess || !(e.getCause() instanceof WorkerCrashedException)) {
+                throw e;
+            }
+            tally.sharedCrashes.incrementAndGet();
+        }
+    }
+
+    private static void otherCall(JPyRustBridge bridge, int i, Random random) throws Exception {
+        if (i % 500 == 499) {
+            try {
+                bridge.call("FAIL", new byte[0], "");
+                fail("FAIL returned");
+            } catch (TaskFailedException expected) {
+            }
         } else if (i % 50 == 7) {
             try (Stream<byte[]> chunks = bridge.callStream("COUNT", new byte[0], "20")) {
                 // Leave most streams early so the worker has to cancel the generator.
