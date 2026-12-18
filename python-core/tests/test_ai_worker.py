@@ -529,7 +529,7 @@ class Tokenizer:
 class Model:
     device = "cpu"
     @classmethod
-    def from_pretrained(cls, name, torch_dtype):
+    def from_pretrained(cls, name, dtype):
         return cls()
     def to(self, device):
         return self
