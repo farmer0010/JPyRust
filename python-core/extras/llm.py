@@ -20,7 +20,7 @@ if config.get("llm_model"):
 
             tokenizer = AutoTokenizer.from_pretrained(config["llm_model"])
             dtype = torch.float32 if config["device"] == "cpu" else torch.float16
-            model = AutoModelForCausalLM.from_pretrained(config["llm_model"], torch_dtype=dtype)
+            model = AutoModelForCausalLM.from_pretrained(config["llm_model"], dtype=dtype)
             model = model.to(config["device"]).eval()
     except Exception as e:
         load_error = f"{config['llm_model']} failed to load: {type(e).__name__}: {e}"
