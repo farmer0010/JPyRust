@@ -45,7 +45,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 
 `threads(n)` lets one Python process take n calls at once, each on its own Python thread, so a model loaded at startup is in memory once instead of once per process.
 
-* Work in C extensions that release the GIL (numpy, PyTorch, most of the scientific stack) runs in parallel on the threads. On an Apple M5 four threads of a numpy task gave 2.4× the calls of one thread.
+* Work in C extensions that release the GIL (numpy, PyTorch, most of the scientific stack) runs in parallel on the threads. On an Apple M5 four threads of a numpy task gave 2.4× the calls of one thread, and a 100 MB PyTorch model on CPU served 634 calls/s from one 3.11 process with `threads(4)` in 318 MB, against 528 calls/s and 1,269 MB for `workers(4)` ([benchmarks](BENCHMARKS.md)).
 * Pure Python code runs one thread at a time, unless the interpreter has no GIL: with `pythonVersion("3.14t")` (free-threaded CPython 3.14) it runs in parallel too. On an Apple M5, one 3.14t process with `threads(4)` served 820 CPU-bound calls/s, against 922 for four 3.11 processes with `workers(4)` ([benchmarks](BENCHMARKS.md)). Packages need free-threaded (`cp314t`) wheels; numpy and torch publish them.
 * Task code runs concurrently, so module-level state it changes needs a lock.
 * A crash or timeout restarts the whole process: calls running on its other threads fail with `WorkerCrashedException`, and the next calls start a new process.

@@ -35,7 +35,7 @@
 | --- | --- | --- | --- |
 | 배포 | JAR 하나 (2.2MB) | JAR + 서버마다 Python과 네이티브 빌드 (GraalPy는 JAR만 ~160MB) | 서비스를 하나 더 운영 |
 | Python이 죽거나 멈추면 | 워커만 재시작, JVM은 계속 동작 | 네이티브 크래시는 JVM까지 종료, 멈추면 호출 스레드가 막힘 | 서비스가 따로 재시작 |
-| CPU를 쓰는 Python을 N코어로 | `workers(n)` 프로세스, 또는 GIL 없는 3.14t 프로세스 하나에서 `threads(n)` | JVM당 GIL 하나 | 서버 프로세스 여러 개 |
+| CPU를 쓰는 Python을 N코어로 | `workers(n)` 프로세스, 또는 PyTorch처럼 GIL을 푸는 작업이면 프로세스 하나에서 `threads(n)` (GIL 없는 3.14t에서는 모든 코드) | JVM당 GIL 하나 | 서버 프로세스 여러 개 |
 | 호출 지연, 16B 왕복 | p50 10.7µs | p50 2.2µs (Jep) | p50 65µs (HTTP), 82µs (gRPC) |
 | CPython 생태계 전체 | 예 | Jep·Pemja 예, GraalPy 일부 | 예 |
 
