@@ -35,7 +35,7 @@
 | --- | --- | --- | --- |
 | Deploy | One JAR (2.2 MB) | JAR + Python and native build per host (GraalPy: ~160 MB of JARs) | A second service to run |
 | Python crash or hang | Worker restarted, JVM keeps running | A native crash takes the JVM down; a hang blocks the caller | Service restarts separately |
-| CPU-bound Python on N cores | `workers(n)` processes, or `threads(n)` in one free-threaded 3.14t process | One GIL per JVM | Several server processes |
+| CPU-bound Python on N cores | `workers(n)` processes, or `threads(n)` in one process for GIL-releasing work such as PyTorch (any code on free-threaded 3.14t) | One GIL per JVM | Several server processes |
 | Call latency, 16 B round trip | 10.7 µs p50 | 2.2 µs p50 (Jep) | 65 µs p50 (HTTP), 82 µs (gRPC) |
 | Full CPython ecosystem | Yes | Jep/Pemja yes, GraalPy partial | Yes |
 

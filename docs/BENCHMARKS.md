@@ -34,6 +34,16 @@ The HTTP server has one process, so its threads share one GIL and four callers g
 
 Without a GIL, four threads in one process scale 3.2× and reach 89% of four processes, with the modules and any loaded model in memory once.
 
+**A PyTorch model on four threads** (`TorchModelThroughputBenchmark`, a 25M-parameter MLP on CPU, batch of 32, `torch.set_num_threads(1)`, four Java threads, torch 2.14.1, 2026-12-22; RSS is all Python processes after warm-up)
+
+| Setup | Python processes | Calls per second | Python RSS |
+| --- | --- | --- | --- |
+| JPyRust 3.11, `workers(4)` | 4 | 528 ± 25 | 1,269 MB |
+| JPyRust 3.11, `threads(4)` | 1 | 634 ± 141 | 318 MB |
+| JPyRust 3.14t, `threads(4)` | 1 | 606 ± 102 | 359 MB |
+
+PyTorch releases the GIL inside its operators, so for model inference `threads(4)` needs no free-threaded interpreter: one ordinary 3.11 process keeps up with four processes and holds the model once, in a quarter of the memory. Free-threading matters when the task itself spends its time in Python code (the table above).
+
 **Arrays, one caller** (`ArrayBenchmark`, a float32 array multiplied by 2 in numpy and returned, measured from Java `float[]` to Java `float[]`, 2026-12-05)
 
 | Values | JPyRust `NDArray` p50 / p99 | Python HTTP server with JSON p50 / p99 | JPyRust is |

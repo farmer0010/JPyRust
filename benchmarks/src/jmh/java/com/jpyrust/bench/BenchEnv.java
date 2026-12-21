@@ -39,6 +39,31 @@ final class BenchEnv {
         return bridge;
     }
 
+    static JPyRustBridge torchBridge(String pythonVersion, int workers, int threads) throws Exception {
+        Path tasks = Files.createDirectories(ROOT.resolve("torch-tasks"));
+        try (InputStream in = BenchEnv.class.getResourceAsStream("/torch_tasks/torch_tasks.py")) {
+            Files.copy(in, tasks.resolve("torch_tasks.py"), StandardCopyOption.REPLACE_EXISTING);
+        }
+        Path requirements = Files.writeString(ROOT.resolve("requirements-torch.txt"), "torch==2.14.1\nnumpy==2.3.5\n");
+        JPyRustBridge bridge = new JPyRustBridge("bench-torch").pythonVersion(pythonVersion).requirements(requirements)
+                .moduleDir(tasks).workers(workers).threads(threads);
+        bridge.initialize(ROOT.resolve("work-torch-" + pythonVersion).toString());
+        return bridge;
+    }
+
+    static long pythonRssMb() throws Exception {
+        long kb = 0;
+        for (ProcessHandle child : ProcessHandle.current().descendants().toList()) {
+            Process ps = new ProcessBuilder("ps", "-o", "rss=", "-p", String.valueOf(child.pid())).start();
+            String rss = new String(ps.getInputStream().readAllBytes()).trim();
+            ps.waitFor();
+            if (!rss.isEmpty()) {
+                kb += Long.parseLong(rss);
+            }
+        }
+        return kb / 1024;
+    }
+
     static Process httpServer() throws Exception {
         return pythonServer("http_server.py");
     }
