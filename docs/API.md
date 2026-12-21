@@ -275,6 +275,8 @@ try (BufferAllocator allocator = new RootAllocator();
 }
 ```
 
+Arrow Java is not a JPyRust dependency, so add `org.apache.arrow:arrow-vector` and a memory module such as `org.apache.arrow:arrow-memory-unsafe` (20.0.0 is what the tests use). It also needs `--add-opens=java.base/java.nio=org.apache.arrow.memory.core,ALL-UNNAMED` on the `java` command line (or in `JDK_JAVA_OPTIONS`); without it the reader fails with `UnsupportedOperationException: sun.misc.Unsafe or java.nio.DirectByteBuffer.<init>(long, int) not available`.
+
 * `data` is the input as `bytes`, `args` is the string passed from Java.
 * An exception becomes a `TaskFailedException` in Java with `ExceptionType: message`.
 * Module-level code runs once per worker process at startup, so load models there.
