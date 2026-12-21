@@ -35,6 +35,8 @@ dependencies {
     testImplementation("org.graalvm.sdk:nativeimage:25.6.5.1")
     testImplementation("io.opentelemetry:opentelemetry-sdk:1.68.0")
     testImplementation("io.opentelemetry:opentelemetry-sdk-testing:1.68.0")
+    testImplementation("org.apache.arrow:arrow-vector:20.0.0")
+    testRuntimeOnly("org.apache.arrow:arrow-memory-unsafe:20.0.0")
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -44,6 +46,7 @@ tasks.test {
     useJUnitPlatform()
     // One virtual-thread carrier makes a pinned carrier visible (VirtualThreadTest); Java 17 ignores these.
     jvmArgs("-Djdk.virtualThreadScheduler.parallelism=1", "-Djdk.virtualThreadScheduler.maxPoolSize=1")
+    jvmArgs("--add-opens=java.base/java.nio=ALL-UNNAMED")
     // -PtestJdk=21 runs the tests on that JDK (virtual threads need 21+); the classes still target 17.
     providers.gradleProperty("testJdk").orNull?.let { jdk ->
         javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(jdk.toInt())) })
