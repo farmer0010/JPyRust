@@ -43,7 +43,7 @@ dependencies {
     compileOnly("org.springframework.boot:spring-boot-actuator")
     compileOnly("io.micrometer:micrometer-core")
     compileOnly("com.fasterxml.jackson.core:jackson-annotations")
-    compileOnly("org.springframework.boot:spring-boot-health:4.2.0") { isTransitive = false }
+    compileOnly("org.springframework.boot:spring-boot-health:4.2.1") { isTransitive = false }
     // Optional: JPyRustChatModel. Spring AI 2.x needs Spring Boot 4.
     compileOnly("org.springframework.ai:spring-ai-model:$springAi")
 
