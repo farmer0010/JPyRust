@@ -369,6 +369,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     private native void streamCancel();
 
     private byte[] invokeTask(String taskType, String requestId, String metadata, byte[] data) {
+        requireCommandFields(taskType, metadata);
         lifecycleLock.readLock().lock();
         try {
             if (!initialized) {
@@ -428,6 +429,16 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
     }
 
+    static void requireCommandFields(String taskName, String metadata) {
+        if (taskName == null || taskName.isEmpty() || taskName.codePoints().anyMatch(c -> c <= ' ' || Character.isWhitespace(c))) {
+            throw new IllegalArgumentException("task name must be non-empty and contain no spaces or control characters: "
+                    + taskName);
+        }
+        if (metadata != null && (metadata.contains("\n") || metadata.contains("\r"))) {
+            throw new IllegalArgumentException("task metadata must not contain line breaks");
+        }
+    }
+
     static void requireSingleLine(String args) {
         if (args.contains("\n") || args.contains("\r")) {
             throw new IllegalArgumentException("args must not contain line breaks");
@@ -455,6 +466,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     private JPyRustBridge startStream(String taskName, String args, byte[] input) {
+        requireCommandFields(taskName, args);
         lifecycleLock.readLock().lock();
         try {
             if (!initialized) {

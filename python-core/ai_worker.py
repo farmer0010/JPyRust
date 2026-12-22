@@ -320,7 +320,7 @@ def write_output_data(request_id, parts, out_shm_info):
         except Exception:
             pass
     output_path = os.path.join(WORK_DIR, f"output_{request_id}.dat")
-    with open(output_path, "wb") as f:
+    with os.fdopen(os.open(output_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
         f.write(struct.pack(">I", size))
         for view in views:
             f.write(view)
