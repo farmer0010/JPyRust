@@ -33,10 +33,10 @@
 
 | | JPyRust | In-process (Jep, Pemja, GraalPy) | Python HTTP service |
 | --- | --- | --- | --- |
-| Deploy | One JAR (2.2 MB) | JAR + Python and native build per host (GraalPy: ~160 MB of JARs) | A second service to run |
+| Deploy | One JAR (2.2 MB); the first run downloads CPython (~80 MB) and builds a venv (80 MB with numpy, ~650 MB with PyTorch on macOS, several GB with CUDA) | JAR + Python and native build per host (GraalPy: ~160 MB of JARs) | A second service to run |
 | Python crash or hang | Worker restarted, JVM keeps running | A native crash takes the JVM down; a hang blocks the caller | Service restarts separately |
 | CPU-bound Python on N cores | `workers(n)` processes, or `threads(n)` in one process for GIL-releasing work such as PyTorch (any code on free-threaded 3.14t) | One GIL per JVM | Several server processes |
-| Call latency, 16 B round trip | 10.7 µs p50 | 2.2 µs p50 (Jep) | 65 µs p50 (HTTP), 82 µs (gRPC) |
+| Call latency, 16 B round trip | 11.4 µs p50 | 2.2 µs p50 (Jep) | 67 µs p50 (HTTP), 81 µs (gRPC) |
 | Full CPython ecosystem | Yes | Jep/Pemja yes, GraalPy partial | Yes |
 
 Latency from [the JMH benchmarks](docs/BENCHMARKS.md) on an Apple M5; of the in-process bridges only Jep was measured.
@@ -49,8 +49,8 @@ Which one to pick:
 ### 🌟 Why JPyRust?
 * 📦 **One dependency, nothing to install**: a checksum-verified CPython from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) on every OS, 3.11 by default or 3.12–3.14 with `pythonVersion(...)`, cached in `~/.jpyrust/cache`. Docker images based on glibc work as-is.
 * 🛡️ **Crash isolation**: a segfault, `os._exit` or a hung task raises `WorkerCrashedException` / `WorkerTimeoutException` and the worker is respawned; the JVM never goes down with it.
-* 🚀 **Shared-memory IPC**: inputs and outputs travel through reusable shared-memory buffers, 5.6–12.3× faster than a loopback HTTP call at the payload sizes measured (16 B to 1 MB).
-* 🔄 **Multi-core Python**: `workers(4)` runs four Python processes behind one bridge — 3.0× the throughput of one worker on CPU-bound code, which a single-GIL design cannot do. `threads(n)` takes several calls at once in one process, so a model is loaded once.
+* 🚀 **Shared-memory IPC**: inputs and outputs travel through reusable shared-memory buffers, 5.2–11.4× faster than a loopback HTTP call at the payload sizes measured (16 B to 1 MB).
+* 🔄 **Multi-core Python**: `workers(4)` runs four Python processes behind one bridge — 2.9× the throughput of one worker on CPU-bound code, which a single-GIL design cannot do. `threads(n)` takes several calls at once in one process, so a model is loaded once.
 * 🌱 **Spring Boot starter**: `jpyrust.*` properties, `JPyRustTemplate`, Micrometer timers and an Actuator health check.
 
 ---
@@ -124,15 +124,15 @@ Measured with JMH against a persistent Python HTTP server on the same machine ([
 
 | Payload | JPyRust p50 | Python HTTP server p50 |
 | --- | --- | --- |
-| 16 B | 10.7 µs | 65.3 µs |
-| 64 KB | 16.1 µs | 89.6 µs |
-| 1 MB | 79.0 µs | 974.9 µs |
+| 16 B | 11.4 µs | 66.6 µs |
+| 64 KB | 18.0 µs | 93.4 µs |
+| 1 MB | 84.2 µs | 959.5 µs |
 
-CPU-bound Python from four Java threads: 290 calls/s with one worker, 875 with `workers(4)`, versus 287–288 for a threaded Python HTTP server.
+CPU-bound Python from four Java threads: 288 calls/s with one worker, 846 with `workers(4)`, versus 277–283 for a threaded Python HTTP server.
 
-A float32 array of 1,000,000 values, scaled in numpy and returned: 0.65 ms as `NDArray`, 152 ms as JSON over HTTP (234×).
+A float32 array of 1,000,000 values, scaled in numpy and returned: 0.64 ms as `NDArray`, 156 ms as JSON over HTTP (243×).
 
-> *Apple M5, OpenJDK 17, CPython 3.11.18, 2026-12-05. Run `./gradlew :benchmarks:jmh` on your own hardware.*
+> *Apple M5, OpenJDK 17, CPython 3.11.18, JPyRust 3.3.1, 2026-12-22. Run `./gradlew :benchmarks:jmh` on your own hardware.*
 
 ---
 
