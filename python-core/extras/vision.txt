@@ -3,6 +3,6 @@ opencv-python-headless==5.1.0.95
 ultralytics==8.4.224
 pillow==13.0.0
 requests==2.34.2
-scipy==1.17.1
+scipy==1.18.1
 torch==2.14.1
 torchvision==0.29.2
