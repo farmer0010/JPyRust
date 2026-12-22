@@ -400,6 +400,7 @@ impl BridgeState {
     }
 
     fn stream_start(&self, task_type: &str, request_id: &str, metadata: &str, data: &dyn Input) -> Result<(), Failure> {
+        check_command_fields(task_type, request_id, metadata)?;
         let mut session = self.lock_session();
         if session.stream.is_some() {
             return Err("A stream is already open on this worker".into());
@@ -566,6 +567,7 @@ impl BridgeState {
         data: &dyn Input,
         output: impl FnOnce(&[u8]) -> Result<R, Failure>,
     ) -> Result<R, Failure> {
+        check_command_fields(task_type, request_id, metadata)?;
         let mut session = self.lock_session();
         if session.stream.is_some() {
             return Err("A stream is open on this worker; close it before calling another task".into());
@@ -1128,8 +1130,29 @@ fn create_shmem_permissive(name: &str, size: usize) -> Result<shared_memory::Shm
 }
 
 
+fn check_command_fields(task_type: &str, request_id: &str, metadata: &str) -> Result<(), Failure> {
+    if task_type.is_empty() || task_type.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(format!("Invalid task name {:?}: it must be non-empty with no spaces or control characters", task_type).into());
+    }
+    if request_id.is_empty() || !request_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(format!("Invalid request id {:?}", request_id).into());
+    }
+    if metadata.contains('\n') || metadata.contains('\r') {
+        return Err("Task metadata must not contain line breaks".into());
+    }
+    Ok(())
+}
+
+fn create_private_file(path: &str) -> std::io::Result<File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
+
 fn write_data_file(path: &str, data: &[u8]) -> std::io::Result<()> {
-    let mut file = File::create(path)?;
+    let mut file = create_private_file(path)?;
     let len = data.len();
     let header = [(len >> 24) as u8, (len >> 16) as u8, (len >> 8) as u8, len as u8];
     file.write_all(&header)?;
@@ -1156,6 +1179,27 @@ fn cleanup_files(input: &str, output: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_fields_that_would_break_the_line_protocol_are_rejected() {
+        assert!(check_command_fields("ECHO", "3f2a-9c1e_1", "a b c").is_ok());
+        assert!(check_command_fields("ECHO ../../escaped", "id", "").is_err());
+        assert!(check_command_fields("ECHO\n@0 EXECUTE SECRET x y", "id", "").is_err());
+        assert!(check_command_fields("", "id", "").is_err());
+        assert!(check_command_fields("ECHO", "../x", "").is_err());
+        assert!(check_command_fields("ECHO", "id", "m\n@0 EXECUTE SECRET z w").is_err());
+        assert!(check_command_fields("ECHO", "id", "m\r").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn data_files_are_readable_by_the_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = temp_path("private_data_file");
+        write_data_file(&path, b"secret").unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::remove_file(&path).unwrap();
+    }
 
     fn temp_path(name: &str) -> String {
         std::env::temp_dir()

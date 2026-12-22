@@ -33,10 +33,10 @@
 
 | | JPyRust | 같은 프로세스 방식 (Jep, Pemja, GraalPy) | Python HTTP 서비스 |
 | --- | --- | --- | --- |
-| 배포 | JAR 하나 (2.2MB) | JAR + 서버마다 Python과 네이티브 빌드 (GraalPy는 JAR만 ~160MB) | 서비스를 하나 더 운영 |
+| 배포 | JAR 하나 (2.2MB). 첫 실행 때 CPython(약 80MB)을 내려받고 venv를 만듦(numpy만 80MB, macOS에서 PyTorch 약 650MB, CUDA는 수 GB) | JAR + 서버마다 Python과 네이티브 빌드 (GraalPy는 JAR만 ~160MB) | 서비스를 하나 더 운영 |
 | Python이 죽거나 멈추면 | 워커만 재시작, JVM은 계속 동작 | 네이티브 크래시는 JVM까지 종료, 멈추면 호출 스레드가 막힘 | 서비스가 따로 재시작 |
 | CPU를 쓰는 Python을 N코어로 | `workers(n)` 프로세스, 또는 PyTorch처럼 GIL을 푸는 작업이면 프로세스 하나에서 `threads(n)` (GIL 없는 3.14t에서는 모든 코드) | JVM당 GIL 하나 | 서버 프로세스 여러 개 |
-| 호출 지연, 16B 왕복 | p50 10.7µs | p50 2.2µs (Jep) | p50 65µs (HTTP), 82µs (gRPC) |
+| 호출 지연, 16B 왕복 | p50 11.4µs | p50 2.2µs (Jep) | p50 67µs (HTTP), 81µs (gRPC) |
 | CPython 생태계 전체 | 예 | Jep·Pemja 예, GraalPy 일부 | 예 |
 
 지연 시간은 Apple M5에서 돌린 [JMH 벤치마크](BENCHMARKS.md) 결과이며, 같은 프로세스 방식 중에서는 Jep만 측정했습니다.
@@ -49,8 +49,8 @@
 ### 🌟 왜 JPyRust인가요?
 * 📦 **의존성 하나, 설치 불필요**: 모든 OS에서 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)의 체크섬 검증된 CPython을 씁니다. 기본은 3.11이고 `pythonVersion(...)`으로 3.12~3.14를 고를 수 있으며, `~/.jpyrust/cache`에 캐시합니다. glibc 기반 Docker 이미지에서도 그대로 동작합니다.
 * 🛡️ **장애 격리**: 세그폴트, `os._exit`, 멈춘 작업은 `WorkerCrashedException` / `WorkerTimeoutException`이 되고 워커가 다시 뜹니다. JVM이 같이 죽지 않습니다.
-* 🚀 **공유 메모리 IPC**: 입출력이 재사용하는 공유 메모리 버퍼로 오가며, 측정한 크기(16B~1MB)에서 루프백 HTTP 호출보다 5.6~12.3배 빠릅니다.
-* 🔄 **멀티코어 Python**: `workers(4)`는 브리지 하나 뒤에 Python 프로세스 4개를 띄웁니다. CPU를 쓰는 코드에서 워커 1개보다 처리량이 3.0배이고, GIL 하나에 묶인 구조로는 할 수 없는 일입니다. `threads(n)`은 프로세스 하나가 호출 여러 개를 동시에 받아, 모델을 한 번만 올립니다.
+* 🚀 **공유 메모리 IPC**: 입출력이 재사용하는 공유 메모리 버퍼로 오가며, 측정한 크기(16B~1MB)에서 루프백 HTTP 호출보다 5.2~11.4배 빠릅니다.
+* 🔄 **멀티코어 Python**: `workers(4)`는 브리지 하나 뒤에 Python 프로세스 4개를 띄웁니다. CPU를 쓰는 코드에서 워커 1개보다 처리량이 2.9배이고, GIL 하나에 묶인 구조로는 할 수 없는 일입니다. `threads(n)`은 프로세스 하나가 호출 여러 개를 동시에 받아, 모델을 한 번만 올립니다.
 * 🌱 **Spring Boot starter**: `jpyrust.*` 설정, `JPyRustTemplate`, Micrometer 타이머, Actuator 헬스 체크.
 
 ---
@@ -124,15 +124,15 @@ sequenceDiagram
 
 | 데이터 | JPyRust p50 | Python HTTP 서버 p50 |
 | --- | --- | --- |
-| 16B | 10.7µs | 65.3µs |
-| 64KB | 16.1µs | 89.6µs |
-| 1MB | 79.0µs | 974.9µs |
+| 16B | 11.4µs | 66.6µs |
+| 64KB | 18.0µs | 93.4µs |
+| 1MB | 84.2µs | 959.5µs |
 
-Java 스레드 4개에서 CPU를 쓰는 Python 호출: 워커 1개 초당 290건, `workers(4)` 875건, 스레드 방식 Python HTTP 서버 287~288건.
+Java 스레드 4개에서 CPU를 쓰는 Python 호출: 워커 1개 초당 288건, `workers(4)` 846건, 스레드 방식 Python HTTP 서버 277~283건.
 
-float32 값 1,000,000개 배열을 numpy로 처리해 돌려받는 데 `NDArray`는 0.65ms, HTTP로 JSON을 주고받으면 152ms가 걸립니다(234배).
+float32 값 1,000,000개 배열을 numpy로 처리해 돌려받는 데 `NDArray`는 0.64ms, HTTP로 JSON을 주고받으면 156ms가 걸립니다(243배).
 
-> *Apple M5, OpenJDK 17, CPython 3.11.18, 2026-12-05. `./gradlew :benchmarks:jmh`로 직접 재현할 수 있습니다.*
+> *Apple M5, OpenJDK 17, CPython 3.11.18, JPyRust 3.3.1, 2026-12-22. `./gradlew :benchmarks:jmh`로 직접 재현할 수 있습니다.*
 
 ---
 

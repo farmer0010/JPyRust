@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -27,6 +28,7 @@ import java.util.function.BiConsumer;
 final class PythonProvisioner {
 
     static final String STANDALONE_RELEASE = "20261110";
+    static final String SETUPTOOLS = "setuptools>=84.2.1";
     static final Map<String, String> STANDALONE_PYTHON = Map.of(
             "3.11", "3.11.18",
             "3.12", "3.12.16",
@@ -132,7 +134,7 @@ final class PythonProvisioner {
             Files.writeString(requirements, "\n" + Files.readString(mlxRequirements), StandardOpenOption.APPEND);
         }
         writeWorkerConfig(targetDir.resolve("worker.json"));
-        String requirementsHash = sha256Hex(Files.readAllBytes(requirements));
+        String requirementsHash = sha256Hex((SETUPTOOLS + "\n" + Files.readString(requirements)).getBytes(StandardCharsets.UTF_8));
         List<String> torchLines = TorchBuilds.torchRequirements(Files.readString(requirements));
         resolvedTorch = resolveTorch(torchLines);
 
@@ -313,36 +315,20 @@ final class PythonProvisioner {
                         standalonePython().toString(), "-m", "venv", venvDir.toString());
             }
             Files.writeString(interpreterFile, interpreter);
-
-            // openai-whisper ships no wheel on PyPI (sdist only), and its legacy setup.py
-            // imports pkg_resources at build time. Pip's default isolated build overlay only
-            // installs the latest setuptools/wheel, which no longer guarantees pkg_resources
-            // there — so we pre-install an older setuptools into the venv itself and build
-            // against that with --no-build-isolation. This only affects packages that need a
-            // build step (i.e. openai-whisper); everything else in requirements.txt ships
-            // wheels and installs unaffected by either flag.
-            ProcessBuilder setuptoolsPb = new ProcessBuilder(
-                    venvPython.toString(), "-m", "pip", "install", "setuptools<70", "wheel");
-            setuptoolsPb.directory(targetDir.toFile());
-            setuptoolsPb.redirectErrorStream(true);
-            Process setuptoolsProc = setuptoolsPb.start();
-            drainQuietly(setuptoolsProc);
-            if (setuptoolsProc.waitFor() != 0) {
-                throw new RuntimeException("Failed to pre-install setuptools/wheel in " + venvDir);
-            }
         }
 
         if (!isInstalled(markerFile, requirementsHash)) {
+            runOrFail("Failed to update setuptools in " + venvDir, targetDir,
+                    venvPython.toString(), "-m", "pip", "install", SETUPTOOLS);
             if (!resolvedTorch.equals(TorchBuilds.DEFAULT)) {
                 List<String> command = new ArrayList<>(List.of(venvPython.toString(), "-m", "pip", "install",
-                        "--index-url", TorchBuilds.INDEX + resolvedTorch, "--extra-index-url", "https://pypi.org/simple"));
+                        "--index-url", TorchBuilds.INDEX + resolvedTorch));
                 command.addAll(torchLines);
                 runOrFail("pip install failed for the " + resolvedTorch + " build of torch in " + venvDir, targetDir,
                         command.toArray(String[]::new));
             }
             ProcessBuilder pipPb = new ProcessBuilder(
-                    venvPython.toString(), "-m", "pip", "install", "--no-build-isolation",
-                    "-r", requirements.toString());
+                    venvPython.toString(), "-m", "pip", "install", "-r", requirements.toString());
             pipPb.directory(targetDir.toFile());
             pipPb.redirectErrorStream(true);
             Process pipProc = pipPb.start();
