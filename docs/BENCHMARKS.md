@@ -4,25 +4,25 @@ JPyRust is compared with the alternative most teams would otherwise run: a persi
 
 ## Results
 
-Apple M5 (10 cores), macOS, OpenJDK 17.0.18, CPython 3.11.18, JMH 1.36, 2026-12-05.
+Apple M5 (10 cores), macOS, OpenJDK 17.0.18, CPython 3.11.18, JMH 1.36, JPyRust 3.3.1, 2026-12-22.
 
 **Round-trip latency, one caller** (`CallLatencyBenchmark`, echo of `size` bytes, sample mode)
 
 | Payload | JPyRust p50 / p99 | Python HTTP server p50 / p99 | JPyRust is |
 | --- | --- | --- | --- |
-| 16 B | 10.7 / 17.4 µs | 65.3 / 77.8 µs | 6.1× faster |
-| 64 KB | 16.1 / 21.8 µs | 89.6 / 108.2 µs | 5.6× faster |
-| 1 MB | 79.0 / 103.0 µs | 974.9 / 1156.1 µs | 12.3× faster |
+| 16 B | 11.4 / 30.3 µs | 66.6 / 94.8 µs | 5.9× faster |
+| 64 KB | 18.0 / 36.5 µs | 93.4 / 131.3 µs | 5.2× faster |
+| 1 MB | 84.2 / 218.0 µs | 959.5 / 1138.7 µs | 11.4× faster |
 
 **CPU-bound throughput, four Java threads** (`ParallelThroughputBenchmark`, a pure-Python loop of 200,000 iterations per call, about 3.4 ms)
 
 | Setup | Calls per second |
 | --- | --- |
-| JPyRust, `workers(1)` | 290 ± 62 |
-| JPyRust, `workers(4)` | 875 ± 126 |
-| Python `ThreadingHTTPServer` (one process, threads) | 287 ± 1 with the `workers=1` run, 288 ± 1 with the `workers=4` run |
+| JPyRust, `workers(1)` | 288 ± 7 |
+| JPyRust, `workers(4)` | 846 ± 34 |
+| Python `ThreadingHTTPServer` (one process, threads) | 277 ± 30 with the `workers=1` run, 283 ± 14 with the `workers=4` run |
 
-The HTTP server has one process, so its threads share one GIL and four callers get about one core of Python. `workers(4)` runs four Python processes and scales 3.0× on four callers.
+The HTTP server has one process, so its threads share one GIL and four callers get about one core of Python. `workers(4)` runs four Python processes and scales 2.9× on four callers.
 
 **The same loop in one free-threaded process** (`FreeThreadedThroughputBenchmark`, `pythonVersion("3.14t")`, four Java threads, 2026-12-11)
 
@@ -44,13 +44,13 @@ Without a GIL, four threads in one process scale 3.2× and reach 89% of four pro
 
 PyTorch releases the GIL inside its operators, so for model inference `threads(4)` needs no free-threaded interpreter: one ordinary 3.11 process keeps up with four processes and holds the model once, in a quarter of the memory. Free-threading matters when the task itself spends its time in Python code (the table above).
 
-**Arrays, one caller** (`ArrayBenchmark`, a float32 array multiplied by 2 in numpy and returned, measured from Java `float[]` to Java `float[]`, 2026-12-05)
+**Arrays, one caller** (`ArrayBenchmark`, a float32 array multiplied by 2 in numpy and returned, measured from Java `float[]` to Java `float[]`, 2026-12-22)
 
 | Values | JPyRust `NDArray` p50 / p99 | Python HTTP server with JSON p50 / p99 | JPyRust is |
 | --- | --- | --- | --- |
-| 1,000 | 25.7 / 46.6 µs | 204.8 / 224.3 µs | 8× faster |
-| 100,000 | 84.9 / 111.2 µs | 14.5 / 15.0 ms | 171× faster |
-| 1,000,000 | 0.65 / 1.12 ms | 151.5 / 154.4 ms | 234× faster |
+| 1,000 | 26.5 / 66.0 µs | 211.2 / 385.0 µs | 8× faster |
+| 100,000 | 86.1 / 183.2 µs | 14.7 / 17.8 ms | 170× faster |
+| 1,000,000 | 0.64 / 1.26 ms | 156.5 / 165.4 ms | 243× faster |
 
 JSON is how arrays usually cross an HTTP boundary between Java and Python: the Java side writes and parses text, the Python side runs `json.loads`, `numpy.array` and `tolist`. `NDArray` sends the raw little-endian values with a 64-byte `.npy` header, so the cost stays close to copying the bytes.
 
