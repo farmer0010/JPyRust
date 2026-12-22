@@ -1,6 +1,7 @@
 # 변경 이력
 
 * **Unreleased**
+    * **보안:** `llm` extra의 transformers를 4.57.1에서 5.27.1로 올렸습니다. 4.57.1에는 OSV 취약점이 13건(코드 실행 계열 여러 건, 대부분 5.x에서만 수정) 있었습니다. 요구 범위에 맞춰 tokenizers 0.23.3, huggingface_hub 2.7.0도 올렸고, `mlx` 백엔드는 transformers 5를 지원하는 mlx-lm 0.32.2로 올렸습니다.
     * **보안:** 작업 이름과 metadata를 워커의 한 줄 프로토콜에 넣기 전에 검사합니다. 작업 이름에 공백이나 줄바꿈이 있거나 metadata에 줄바꿈이 있으면, 워커가 다른 request ID(`input_../../x.dat`)를 읽거나 명령을 하나 더 실행하고 그 응답이 다음 호출로 갔습니다. 이런 이름은 원래 동작하지 않았으므로 정상 호출은 영향이 없고, 이제 Java에서 `IllegalArgumentException`을 던지며 네이티브 브리지에서도 한 번 더 막습니다.
     * **보안:** venv에 `setuptools<70`(69.5.1, CVE-2024-6345 외 3건) 대신 의존성 설치 때 `setuptools>=84.2.1`을 설치합니다. 의존성은 pip 기본 격리 빌드로 설치하며 openai-whisper 20250625도 그렇게 빌드됩니다. 기존 venv는 다음 `initialize()` 때 한 번 갱신됩니다.
     * **보안:** CUDA·ROCm용 torch는 PyPI를 함께 보지 않고 PyTorch 인덱스에서만 설치해, torch의 하위 의존성이 다른 인덱스의 더 높은 버전에서 오지 않게 했습니다. PyTorch 인덱스에 모두 있습니다.
