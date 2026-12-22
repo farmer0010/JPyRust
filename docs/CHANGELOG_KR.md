@@ -1,5 +1,10 @@
 # 변경 이력
 
+* **v3.3.1**
+    * **수정:** `llm` extra가 모델을 `torch_dtype=` 대신 `dtype=`으로 불러옵니다. transformers 4.57은 `torch_dtype`을 쓰면 모델을 불러올 때마다 deprecated 경고를 냈습니다.
+    * **테스트:** `TokenStreamer`를 실제 transformers의 `TextIteratorStreamer` 위에서 테스트해, 내부 동작이 바뀌는 transformers 업그레이드는 CI에서 실패합니다. 부하 테스트는 `workers(2).threads(2)`로도 돌고, 워커의 Arrow 출력을 Arrow Java로 읽는 테스트를 추가했습니다.
+    * **문서:** PyTorch 추론에서는 일반 3.11 프로세스 하나의 `threads(4)`가 `workers(4)`와 같은 처리량(Apple M5에서 초당 634 대 528건)을 4분의 1 메모리(318 대 1,269MB)로 냈습니다. PyTorch가 GIL을 풀기 때문이며, GIL 없는 3.14t는 작업 시간이 Python 코드에 쓰일 때만 필요합니다. README에 JPyRust, 같은 프로세스 방식, Python 서비스 중 무엇을 고를지 적었고, API.md에 Arrow Java에 필요한 의존성과 JVM 옵션을 적었습니다.
+
 * **v3.3.0**
     * **기능:** `pythonVersion("3.14t")`로 GIL이 없는 free-threaded CPython 3.14를 내려받습니다. `threads(n)`과 함께 쓰면 순수 Python 코드도 워커 프로세스 하나 안에서 병렬로 돕니다. Apple M5에서 3.14t 프로세스 하나에 `threads(4)`로 CPU 작업을 초당 820건 처리했고, `workers(4)`로 프로세스 4개를 쓴 경우는 922건이었습니다.
     * **기능:** 작업이 pandas·Polars DataFrame이나 pyarrow `Table`을 반환하면 Arrow IPC 스트림으로 보냅니다. Java에서는 Arrow Java로 읽습니다. 지금까지는 DataFrame을 반환하면 직렬화에 실패했습니다. 10만 행 기준 pyarrow가 약 1ms, 3.3MB로 쓰고, `DataFrame.to_json`은 26ms, 4.4MB입니다.

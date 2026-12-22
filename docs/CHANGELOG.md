@@ -1,5 +1,10 @@
 # Changelog
 
+* **v3.3.1**
+    * **Fix:** The `llm` extra loads models with `dtype=` instead of `torch_dtype=`, which transformers 4.57 reports as deprecated on every model load.
+    * **Tests:** `TokenStreamer` is tested on the real transformers `TextIteratorStreamer` it extends, so a transformers upgrade that changes its internals fails CI. The soak test also runs `workers(2).threads(2)`. A test reads a worker's Arrow output with Arrow Java.
+    * **Docs:** For PyTorch inference `threads(4)` in one ordinary 3.11 process matched `workers(4)` (634 vs 528 calls/s on an Apple M5) with a quarter of the memory (318 vs 1,269 MB), because PyTorch releases the GIL; free-threaded 3.14t is needed only when the task's time goes to Python code. The README says when to pick JPyRust, an in-process bridge or a Python service, and API.md lists the dependencies and JVM flag that Arrow Java needs.
+
 * **v3.3.0**
     * **Feature:** `pythonVersion("3.14t")` downloads free-threaded CPython 3.14 (no GIL), so with `threads(n)` pure Python code also runs in parallel inside one worker process. On an Apple M5 one 3.14t process with `threads(4)` served 820 CPU-bound calls/s, against 922 for four processes with `workers(4)`.
     * **Feature:** A task that returns a pandas or Polars DataFrame or a pyarrow `Table` sends it as an Arrow IPC stream, which Java reads with Arrow Java. Before, a DataFrame failed to serialize. For 100,000 rows pyarrow writes it in about 1 ms and 3.3 MB, against 26 ms and 4.4 MB for `DataFrame.to_json`.
