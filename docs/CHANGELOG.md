@@ -1,6 +1,6 @@
 # Changelog
 
-* **Unreleased**
+* **v3.4.0**
     * **Security:** The `llm` extra pins transformers 5.27.1 instead of 4.57.1, which had 13 OSV advisories (several of them code execution, most fixed only in 5.x), with tokenizers 0.23.3 and huggingface_hub 2.7.0 as it requires. The `mlx` backend moves to mlx-lm 0.32.2, which supports transformers 5.
     * **Security:** Task names and task metadata are checked before they reach the worker's line protocol. A task name with a space or line break, or metadata with a line break, could make the worker read a different request id (`input_../../x.dat`) or run an extra command whose reply then went to the next call. Such names never worked, so no valid call is affected; they now throw `IllegalArgumentException` in Java and are refused again in the native bridge.
     * **Security:** Each venv gets `setuptools>=84.2.1` when its requirements are installed, instead of `setuptools<70` (69.5.1, CVE-2024-6345 and three more). Requirements are installed with pip's normal isolated builds; openai-whisper 20250625 builds that way. Existing venvs update once on the next `initialize()`.
