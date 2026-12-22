@@ -20,7 +20,9 @@ updates:
       - dependency-name: org.springframework.boot:spring-boot-dependencies
 
   - package-ecosystem: pip
-    directory: /
+    directories:
+      - /
+      - /python-core/extras
     schedule:
       interval: monthly
     open-pull-requests-limit: 3

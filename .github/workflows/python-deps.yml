@@ -1,0 +1,26 @@
+name: Python dependency vulnerabilities
+
+on:
+  schedule:
+    - cron: "37 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "requirements.txt"
+      - "python-core/extras/*.txt"
+      - ".github/scripts/osv-check.py"
+      - ".github/workflows/python-deps.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  osv:
+    name: OSV check of pinned Python packages
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Query OSV for every pinned version
+      run: python3 .github/scripts/osv-check.py
