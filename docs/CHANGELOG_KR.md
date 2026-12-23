@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **의존성:** 기본 의존성과 내장 extras의 `numpy`를 2.3.5에서 2.4.6으로 올렸습니다. 기본값인 Python 3.11을 지원하는 마지막 `numpy`입니다. `numpy` 2.5, scipy 1.18, scikit-learn 1.10은 3.12 이상이 필요해 기본 버전을 올릴 때까지 쓰지 않습니다.
+
 * **v3.4.0**
     * **보안:** `llm` extra의 transformers를 4.57.1에서 5.27.1로 올렸습니다. 4.57.1에는 OSV 취약점이 13건(코드 실행 계열 여러 건, 대부분 5.x에서만 수정) 있었습니다. 요구 범위에 맞춰 tokenizers 0.23.3, huggingface_hub 2.7.0도 올렸고, `mlx` 백엔드는 transformers 5를 지원하는 mlx-lm 0.32.2로 올렸습니다.
     * **보안:** 작업 이름과 metadata를 워커의 한 줄 프로토콜에 넣기 전에 검사합니다. 작업 이름에 공백이나 줄바꿈이 있거나 metadata에 줄바꿈이 있으면, 워커가 다른 request ID(`input_../../x.dat`)를 읽거나 명령을 하나 더 실행하고 그 응답이 다음 호출로 갔습니다. 이런 이름은 원래 동작하지 않았으므로 정상 호출은 영향이 없고, 이제 Java에서 `IllegalArgumentException`을 던지며 네이티브 브리지에서도 한 번 더 막습니다.

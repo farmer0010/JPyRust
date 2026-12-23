@@ -26,3 +26,10 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: numpy
+        versions: [">=2.5"]
+      - dependency-name: scipy
+        versions: [">=1.18"]
+      - dependency-name: scikit-learn
+        versions: [">=1.10"]

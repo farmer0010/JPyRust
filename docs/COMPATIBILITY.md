@@ -47,7 +47,7 @@ Every release lists behavior changes first in [CHANGELOG.md](CHANGELOG.md). Depr
 
 ### One set of pins for every Python version
 
-The core requirements and the built-in extras pin the same versions on Python 3.11–3.14: `numpy` 2.3.5, torch 2.14.1, `pandas` 3.1.2 and current releases of the other packages. 2.x pinned `numpy` 1.26.4, torch 2.2 and older packages on 3.11–3.12.
+The core requirements and the built-in extras pin the same versions on Python 3.11–3.14: `numpy` 2.4.6, torch 2.14.1, `pandas` 3.1.2 and current releases of the other packages. 2.x pinned `numpy` 1.26.4, torch 2.2 and older packages on 3.11–3.12.
 
 On 3.11–3.12 this moves task code from `numpy` 1 to 2, torch 2.2 to 2.14 and `pandas` 2 to 3, so check your tasks against those releases first. The requirements hash changes, so each instance reinstalls on its first `initialize()` after the upgrade. Your own requirements files can still pin per Python version with `python_version` markers, and `torch("auto")` reads them.
 

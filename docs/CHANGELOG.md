@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Dependencies:** The core requirements and the built-in extras pin `numpy` 2.4.6 instead of 2.3.5. It is the last `numpy` release that supports Python 3.11, the default; `numpy` 2.5, scipy 1.18 and scikit-learn 1.10 require 3.12 and stay out until the default moves.
+
 * **v3.4.0**
     * **Security:** The `llm` extra pins transformers 5.27.1 instead of 4.57.1, which had 13 OSV advisories (several of them code execution, most fixed only in 5.x), with tokenizers 0.23.3 and huggingface_hub 2.7.0 as it requires. The `mlx` backend moves to mlx-lm 0.32.2, which supports transformers 5.
     * **Security:** Task names and task metadata are checked before they reach the worker's line protocol. A task name with a space or line break, or metadata with a line break, could make the worker read a different request id (`input_../../x.dat`) or run an extra command whose reply then went to the next call. Such names never worked, so no valid call is affected; they now throw `IllegalArgumentException` in Java and are refused again in the native bridge.
