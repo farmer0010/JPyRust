@@ -44,7 +44,7 @@ final class BenchEnv {
         try (InputStream in = BenchEnv.class.getResourceAsStream("/torch_tasks/torch_tasks.py")) {
             Files.copy(in, tasks.resolve("torch_tasks.py"), StandardCopyOption.REPLACE_EXISTING);
         }
-        Path requirements = Files.writeString(ROOT.resolve("requirements-torch.txt"), "torch==2.14.1\nnumpy==2.3.5\n");
+        Path requirements = Files.writeString(ROOT.resolve("requirements-torch.txt"), "torch==2.14.1\nnumpy==2.4.6\n");
         JPyRustBridge bridge = new JPyRustBridge("bench-torch").pythonVersion(pythonVersion).requirements(requirements)
                 .moduleDir(tasks).workers(workers).threads(threads);
         bridge.initialize(ROOT.resolve("work-torch-" + pythonVersion).toString());
