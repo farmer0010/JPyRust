@@ -16,6 +16,7 @@ Java 애플리케이션에서 JPyRust를 설치하고, 초기화하고, 호출�
 - [멀티 인스턴스 사용법](#멀티-인스턴스-사용법)
 - [플랫폼별 참고사항](#플랫폼별-참고사항)
 - [벤치마크 직접 돌려보기](#벤치마크-직접-돌려보기)
+- [Python 작업 디버깅](#python-작업-디버깅)
 - [문제 해결](#문제-해결)
 
 ## 요구 사항
@@ -166,6 +167,40 @@ java -cp java-api/build/classes/java/main:java-api/build/classes/java/test:java-
 ```
 
 `sample.png`에 대해 실제 YOLOv8n 추론을 돌려서, 매번 새로 띄우는 콜드 Python subprocess와 상시 대기 SHMEM 데몬을 비교합니다. 어떤 수치가 나오고 왜 그런 모양인지는 README의 [성능 벤치마크 섹션](README_KR.md#-성능-벤치마크)을 참고하세요.
+
+## Python 작업 디버깅
+
+작업은 별도의 Python 프로세스에서 돌기 때문에 Java 디버거는 그 안에서 멈추지 않습니다. [debugpy](https://github.com/microsoft/debugpy)로 워커에 Python 디버거를 붙이세요. requirements에 `debugpy`를 넣고, 환경변수가 있을 때만 모듈을 불러올 때 시작합니다.
+
+```python
+import os
+
+from jpyrust import task
+
+if os.environ.get("JPYRUST_DEBUGPY"):
+    import debugpy
+
+    debugpy.listen(("127.0.0.1", int(os.environ["JPYRUST_DEBUGPY"])))
+```
+
+애플리케이션을 `JPYRUST_DEBUGPY=5678`로 실행하면(워커는 JVM의 환경변수를 물려받습니다) VS Code에서 아래와 같은 launch 설정으로, 또는 다른 Debug Adapter Protocol 클라이언트로 붙어 작업 파일에 중단점을 걸 수 있습니다.
+
+```json
+{ "name": "Attach to JPyRust worker", "type": "debugpy", "request": "attach", "connect": { "host": "127.0.0.1", "port": 5678 } }
+```
+
+- **작업 타임아웃을 늘리세요.** 중단점에서 멈춰 있는 동안에도 호출의 타임아웃은 흐르고, 만료되면 워커가 종료됩니다. 디버깅할 때는 길게 잡으세요.
+
+```java
+new JPyRustBridge("app")
+        .requirements(Path.of("requirements.txt"))
+        .moduleDir(Path.of("tasks"))
+        .timeouts(Duration.ofMinutes(10), Duration.ofHours(1));
+```
+
+- **워커는 하나만 쓰세요.** 워커 프로세스마다 모듈을 불러와 같은 포트를 열려고 하므로 `workers(1)`(기본값)로 두세요.
+- **다음 시작에서 `Address already in use`가 나면** 이전 실행의 debugpy adapter가 아직 포트를 잡고 있는 것입니다. 워커가 멈출 때 디버거가 붙어 있었으면 adapter가 워커보다 오래 남을 수 있습니다. 그 `debugpy/adapter` 프로세스를 끝내거나 다른 포트를 쓰세요.
+- debugpy가 stderr에 frozen modules 경고를 내지만 작업 파일의 중단점에는 영향이 없고, `PYDEVD_DISABLE_FILE_VALIDATION=1`로 끌 수 있습니다.
 
 ## 문제 해결
 
