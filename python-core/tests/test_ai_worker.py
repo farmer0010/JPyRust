@@ -2,6 +2,7 @@ import importlib.util
 import glob
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -184,7 +185,7 @@ def test_registered_tasks_run_through_daemon(tmp_path, module_dir):
         assert execute(proc, work_dir, "shout", "r2", b"hi").startswith("DONE ")
         assert read_output_file(work_dir, "r2") == b"HI"
 
-        assert execute(proc, work_dir, "BOOM", "r3", b"") == "ERROR ValueError: bad input"
+        assert execute(proc, work_dir, "BOOM", "r3", b"") == "ERROR ValueError: bad input (user_tasks.py:17 in boom)"
 
         stop(proc)
         assert "broken.py" in proc.stderr.read()
@@ -290,7 +291,8 @@ def test_vision_extra_registers_edge_detect(tmp_path):
         pixels = bytes([0, 0, 0, 255, 255, 255] * 8)
         assert execute(proc, tmp_path, "EDGE_DETECT", "r1", pixels, "4 4 3").startswith("DONE ")
         assert read_output_file(tmp_path, "r1")[:2] == b"\xff\xd8"
-        assert execute(proc, tmp_path, "YOLO", "r2", b"not an image") == "ERROR ValueError: Failed to decode image"
+        assert execute(proc, tmp_path, "YOLO", "r2", b"not an image").startswith(
+            "ERROR ValueError: Failed to decode image (vision.py:")
 
         import cv2
         import numpy as np
@@ -477,7 +479,7 @@ def test_streaming_through_daemon(tmp_path):
         assert read_line(proc).startswith("CHUNK ")
         proc.stdin.write("@0 NEXT\n")
         proc.stdin.flush()
-        assert read_line(proc) == "ERROR RuntimeError: broke halfway"
+        assert read_line(proc) == "ERROR RuntimeError: broke halfway (stream_tasks.py:18 in halfway)"
 
         write_input_file(work_dir, "s4", b"abc")
         proc.stdin.write("@0 STREAM PLAIN s4\n")
@@ -588,7 +590,8 @@ def test_llm_extra_streams_tokens_and_stops_when_cancelled(tmp_path):
         assert stream(proc, tmp_path, "LLM", "l3", long, cancel_after=1) == (["x0 "], "END")
         assert time.monotonic() - started < 10
 
-        assert stream(proc, tmp_path, "LLM", "l4", b"fail") == ([], "ERROR RuntimeError: generation broke")
+        chunks, line = stream(proc, tmp_path, "LLM", "l4", b"fail")
+        assert chunks == [] and line.startswith("ERROR RuntimeError: generation broke (llm.py:")
         stop(proc)
     finally:
         if proc.poll() is None:
@@ -603,7 +606,8 @@ def test_llm_extra_reports_why_the_model_is_unavailable(tmp_path, llm_model, rea
     proc = start_daemon(tmp_path, prelude=FAKE_TRANSFORMERS, extras=["llm"], llm_model=llm_model)
     try:
         assert read_line(proc) == "READY"
-        assert stream(proc, tmp_path, "LLM", "l1", b"hi") == ([], f"ERROR RuntimeError: LLM model not available: {reason}")
+        chunks, line = stream(proc, tmp_path, "LLM", "l1", b"hi")
+        assert chunks == [] and line.startswith(f"ERROR RuntimeError: LLM model not available: {reason} (llm.py:")
         stop(proc)
     finally:
         if proc.poll() is None:
@@ -799,3 +803,32 @@ def test_requirement_files_pin_a_shared_package_to_one_version():
                 if sep:
                     pins.setdefault(name.lower().replace("_", "-"), {})[os.path.basename(path)] = version
     assert {name: found for name, found in pins.items() if len(set(found.values())) > 1} == {}
+
+
+def test_error_line_names_the_frames_that_raised(worker):
+    def parse(text):
+        return int(text)
+
+    def score(text):
+        return parse(text)
+
+    try:
+        score("x")
+    except ValueError as e:
+        line = worker.error_line(e)
+    assert re.fullmatch(r"ERROR ValueError: invalid literal for int\(\) with base 10: 'x' \(test_ai_worker\.py:\d+ in "
+                        r"test_error_line_names_the_frames_that_raised > test_ai_worker\.py:\d+ in score > "
+                        r"test_ai_worker\.py:\d+ in parse\)", line), line
+
+
+def test_error_line_keeps_the_last_five_frames(worker):
+    def deep(n):
+        if n == 0:
+            raise RuntimeError("deep")
+        deep(n - 1)
+
+    try:
+        deep(8)
+    except RuntimeError as e:
+        line = worker.error_line(e)
+    assert line.count(" in deep") == 5 and " in test_error_line_keeps" not in line, line

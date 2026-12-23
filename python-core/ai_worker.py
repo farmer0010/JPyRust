@@ -14,6 +14,7 @@ import json
 import math
 import queue
 import threading
+import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jpyrust
@@ -192,9 +193,15 @@ def is_gpu_out_of_memory(e):
             return True
     return "MPS backend out of memory" in str(e)
 
+def error_location(e):
+    frames = [f for f in traceback.extract_tb(e.__traceback__) if f.filename != __file__][-5:]
+    if not frames:
+        return ""
+    return " (" + " > ".join(f"{os.path.basename(f.filename)}:{f.lineno} in {f.name}" for f in frames) + ")"
+
 def error_line(e):
     marker = "GPU_OOM " if is_gpu_out_of_memory(e) else ""
-    return "ERROR " + marker + " ".join(f"{type(e).__name__}: {e}".split())
+    return "ERROR " + marker + " ".join(f"{type(e).__name__}: {e}{error_location(e)}".split())
 
 def is_stream(result):
     return isinstance(result, collections.abc.Iterator)
