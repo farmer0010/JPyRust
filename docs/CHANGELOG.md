@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Breaking:** The default Python is CPython 3.12 instead of 3.11 (`pythonVersion`, `jpyrust.python-version`). Each instance downloads 3.12 and rebuilds its venv on the first `initialize()` after the upgrade, and task code runs on 3.12, which removed `distutils`, `imp`, `asynchat`, `asyncore` and `smtpd`. Set `pythonVersion("3.11")` to keep 3.11, which stays supported with the same pins. See [Migrating to 4.0.0](COMPATIBILITY.md#migrating-to-400).
+
 * **v3.5.1**
     * **Fix:** The `embedding` extra pools the way the model's sentence-transformers config says (first token for `bge`, last token for `Qwen3-Embedding`) instead of always taking the mean. With the mean, `bge-small-en-v1.5` vectors had a cosine similarity of only 0.95 to sentence-transformers' vectors for the same text, and `Qwen3-Embedding-0.6B` 0.75; now all three tested models give the same vectors.
     * **Docs:** The README's "which one to pick" list says when ONNX Runtime for Java fits better: inference of an exportable model whose surrounding code is easy to write in Java.

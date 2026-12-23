@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **호환성 변경:** 기본 Python이 CPython 3.11에서 3.12로 바뀝니다(`pythonVersion`, `jpyrust.python-version`). 업그레이드 뒤 첫 `initialize()`에서 인스턴스마다 3.12를 내려받고 venv를 다시 만들며, 작업 코드는 3.12에서 돕니다. 3.12에서는 `distutils`, `imp`, `asynchat`, `asyncore`, `smtpd`가 빠졌습니다. 3.11을 계속 쓰려면 `pythonVersion("3.11")`을 설정하세요. 3.11도 같은 고정 버전으로 계속 지원합니다. [4.0.0으로 옮기기](COMPATIBILITY.md#migrating-to-400)를 보세요.
+
 * **v3.5.1**
     * **수정:** `embedding` extra가 항상 평균을 내는 대신 모델의 sentence-transformers 설정대로 pooling합니다(`bge`는 첫 토큰, `Qwen3-Embedding`은 마지막 토큰). 평균을 쓰면 같은 텍스트에 대해 sentence-transformers 벡터와의 코사인 유사도가 `bge-small-en-v1.5`는 0.95, `Qwen3-Embedding-0.6B`는 0.75에 그쳤고, 이제 시험한 세 모델 모두 같은 벡터를 냅니다.
     * **문서:** README의 "무엇을 고를지"에 ONNX Runtime for Java가 더 맞는 경우를 추가했습니다. ONNX로 내보낼 수 있는 모델의 추론이고 앞뒤 코드를 Java로 쉽게 쓸 수 있을 때입니다.
