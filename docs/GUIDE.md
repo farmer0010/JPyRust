@@ -17,6 +17,7 @@ A hands-on guide to installing, initializing, and calling JPyRust from a Java ap
 - [Platform Notes](#platform-notes)
 - [Preparing Python in a Docker Image](#preparing-python-in-a-docker-image)
 - [Running the Benchmark Yourself](#running-the-benchmark-yourself)
+- [Debugging Python Tasks](#debugging-python-tasks)
 - [Troubleshooting](#troubleshooting)
 
 ## Requirements
@@ -189,6 +190,40 @@ java -cp java-api/build/classes/java/main:java-api/build/classes/java/test:java-
 ```
 
 It runs real YOLOv8n inference on `sample.png`, comparing a cold Python subprocess spawn per call against the persistent SHMEM daemon. See the [Performance Benchmark section](../README.md#-performance-benchmark) in the README for what to expect and why the numbers look the way they do.
+
+## Debugging Python Tasks
+
+Tasks run in a separate Python process, so a Java debugger does not stop in them. Attach a Python debugger to the worker with [debugpy](https://github.com/microsoft/debugpy): add `debugpy` to your requirements and start it when the module loads, only when an environment variable asks for it.
+
+```python
+import os
+
+from jpyrust import task
+
+if os.environ.get("JPYRUST_DEBUGPY"):
+    import debugpy
+
+    debugpy.listen(("127.0.0.1", int(os.environ["JPYRUST_DEBUGPY"])))
+```
+
+Start the application with `JPYRUST_DEBUGPY=5678` (the worker inherits the JVM's environment), then attach from VS Code with a launch configuration like this one, or from any other client of the Debug Adapter Protocol, and set breakpoints in the task file.
+
+```json
+{ "name": "Attach to JPyRust worker", "type": "debugpy", "request": "attach", "connect": { "host": "127.0.0.1", "port": 5678 } }
+```
+
+- **Raise the task timeout.** While a breakpoint holds a call, the call's timeout keeps running, and when it expires the worker is killed. Use a long one while debugging:
+
+```java
+new JPyRustBridge("app")
+        .requirements(Path.of("requirements.txt"))
+        .moduleDir(Path.of("tasks"))
+        .timeouts(Duration.ofMinutes(10), Duration.ofHours(1));
+```
+
+- **Use one worker.** Each worker process imports the module and would listen on the same port, so keep `workers(1)` (the default).
+- **`Address already in use` at the next start** means a debugpy adapter from the previous run is still holding the port; it can outlive the worker when a debugger was attached as the worker stopped. End that `debugpy/adapter` process or pick another port.
+- debugpy warns about frozen modules on stderr; that does not affect breakpoints in your files, and `PYDEVD_DISABLE_FILE_VALIDATION=1` silences it.
 
 ## Troubleshooting
 
