@@ -246,7 +246,7 @@ try (JPyRustBridge llm = new JPyRustBridge("chat").extras("llm").llmModel("Huggi
 }
 ```
 
-With Spring Boot 4 and Spring AI, setting `jpyrust.llm-model` also gives you a Spring AI `ChatModel`, so `ChatClient` works against the local model, and `jpyrust.embedding-model` an `EmbeddingModel` for a `VectorStore` ([details](docs/API.md#spring-ai)).
+With Spring Boot 4 and Spring AI, setting `jpyrust.llm-model` also gives you a Spring AI `ChatModel`, so `ChatClient` works against the local model, and `jpyrust.embedding-model` an `EmbeddingModel` for a `VectorStore` ([details](docs/API.md#spring-ai)). [`examples/rag`](examples/rag) puts both together for retrieval-augmented answers.
 
 ```java
 import com.jpyrust.JPyRustBridge;
