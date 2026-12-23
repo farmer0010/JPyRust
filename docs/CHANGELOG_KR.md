@@ -1,6 +1,7 @@
 # 변경 이력
 
 * **Unreleased**
+    * **기능:** `extras("embedding")`과 `embeddingModel(...)`로 `EMBED` 작업을 추가했습니다. 텍스트 JSON 배열을 길이 1로 정규화한 문장 임베딩(sentence-transformers 계열의 mean pooling)의 float32 `NDArray`로 바꿉니다. Spring AI 2.x에서 `jpyrust.embedding-model`을 설정하면 starter가 Spring AI `EmbeddingModel`인 `JPyRustEmbeddingModel`을 등록해, `VectorStore`가 로컬 모델로 색인하고 검색합니다. 다른 `EmbeddingModel`이 있으면 등록하지 않습니다.
     * **의존성:** 기본 의존성과 내장 extras의 `numpy`를 2.3.5에서 2.4.6으로 올렸습니다. 기본값인 Python 3.11을 지원하는 마지막 `numpy`입니다. `numpy` 2.5, scipy 1.18, scikit-learn 1.10은 3.12 이상이 필요해 기본 버전을 올릴 때까지 쓰지 않습니다.
 
 * **v3.4.0**
