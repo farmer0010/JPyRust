@@ -33,3 +33,5 @@ updates:
         versions: [">=1.18"]
       - dependency-name: scikit-learn
         versions: [">=1.10"]
+      - dependency-name: tokenizers
+        versions: [">=0.24"]
