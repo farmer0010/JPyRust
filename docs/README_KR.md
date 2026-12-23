@@ -346,7 +346,7 @@ CUDA·MPS 메모리 부족은 `GpuOutOfMemoryException`으로 오고, 메모리�
 * **Python 버전:** `pythonVersion("3.13")`으로 CPython 3.11(기본), 3.12, 3.13, 3.14 중 하나를 고릅니다. 바꾸면 다음 `initialize()` 때 인스턴스의 venv를 다시 만듭니다. 기본 의존성은 `numpy` 2.3.5, 내장 extras는 torch 2.14와 최신 패키지(`ultralytics` 8.4, `openai-whisper` 20250625, `pandas` 3)로, 모든 버전에서 같게 고정돼 있습니다. 2.x는 3.11~3.12에서 `numpy` 1.26과 torch 2.2를 썼습니다. 자세한 내용은 [3.0.0으로 옮기기](COMPATIBILITY.md#migrating-to-300)를 보세요.
 * 내장 작업이 `requires extras(...)` 오류를 내면 `extras(...)`로 해당 extra를 켜세요.
 * **오프라인 / 사내망:** `python(Path.of("/usr/bin/python3.11"))`을 지정하면 내려받는 대신 이미 있는 인터프리터로 venv를 만듭니다(`python -m venv --system-site-packages`). 모든 OS에서 동작합니다. 그 인터프리터에 이미 설치된 패키지는 그대로 쓰므로, pip은 빠진 것만 내려받습니다. 사내 패키지 저장소는 표준 `PIP_INDEX_URL` / `PIP_TRUSTED_HOST` 환경 변수나 `pip.conf`로 지정하면 pip 자식 프로세스가 그대로 이어받습니다. 인터프리터는 인스턴스 디렉터리를 처음 구성할 때 정해지므로, 바꾸려면 새 디렉터리를 쓰세요.
-* **Docker:** glibc 기반 이미지(예: `eclipse-temurin`)는 그대로 동작합니다. 첫 `initialize()`가 컨테이너 안으로 Python을 내려받습니다. 빌드 때 미리 넣으려면 `RUN` 단계에서 앱 초기화를 한 번 돌리거나, 이미지에 Python을 설치하고 `python(...)`으로 넘기세요. Docker 기본 `/dev/shm`(64MB)이 공유 메모리 버퍼 크기를 제한하며, 그보다 큰 데이터는 자동으로 파일로 넘어갑니다. 한도는 `--shm-size`로 늘릴 수 있습니다.
+* **Docker:** glibc 기반 이미지(예: `eclipse-temurin`)는 그대로 동작합니다. 첫 `initialize()`가 컨테이너 안으로 Python을 내려받습니다. 빌드 때 미리 넣으려면 `RUN java -jar jpyrust-3.4.0.jar setup ...`을 실행하거나([가이드](GUIDE_KR.md#docker-이미지에-python-미리-준비하기)), 이미지에 Python을 설치하고 `python(...)`으로 넘기세요. Docker 기본 `/dev/shm`(64MB)이 공유 메모리 버퍼 크기를 제한하며, 그보다 큰 데이터는 자동으로 파일로 넘어갑니다. 한도는 `--shm-size`로 늘릴 수 있습니다.
 * **로깅:** JPyRust는 `System.Logger`(로거 이름 `com.jpyrust`)로 로그를 남깁니다. 기본은 `java.util.logging`이고, SLF4J/Log4j의 `System.Logger` 브리지가 클래스패스에 있으면 그쪽으로 갑니다. pip 출력은 `DEBUG` 레벨입니다.
 </details>
 
