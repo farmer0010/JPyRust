@@ -15,6 +15,7 @@ Java 애플리케이션에서 JPyRust를 설치하고, 초기화하고, 호출�
   - [선형 회귀](#선형-회귀)
 - [멀티 인스턴스 사용법](#멀티-인스턴스-사용법)
 - [플랫폼별 참고사항](#플랫폼별-참고사항)
+- [Docker 이미지에 Python 미리 준비하기](#docker-이미지에-python-미리-준비하기)
 - [벤치마크 직접 돌려보기](#벤치마크-직접-돌려보기)
 - [문제 해결](#문제-해결)
 
@@ -152,8 +153,30 @@ cam2.initialize();
 ## 플랫폼별 참고사항
 
 - **Windows / macOS / Linux**: python-build-standalone의 포터블 CPython을 내려받아 SHA-256을 검증하고 `~/.jpyrust/cache`에 캐시한 뒤, 그걸로 전용 venv(`~/.jpyrust/<instanceId>/venv`)를 만듭니다. 미리 설치할 것은 없습니다. `pythonVersion("3.12")` 이상으로 더 새 인터프리터를 고를 수 있고, 바꾸면 venv를 다시 만듭니다.
-- **Docker**: glibc 기반 이미지에서 동작하며, 첫 `initialize()`가 컨테이너 안으로 Python을 내려받습니다. Docker 기본값(64MB)보다 큰 공유 메모리 버퍼가 필요하면 `--shm-size`를 늘리세요(더 큰 데이터는 파일로 넘어감).
+- **Docker**: glibc 기반 이미지에서 동작하며, [이미지에 미리 준비](#docker-이미지에-python-미리-준비하기)하지 않으면 첫 `initialize()`가 컨테이너 안으로 Python을 내려받습니다. Docker 기본값(64MB)보다 큰 공유 메모리 버퍼가 필요하면 `--shm-size`를 늘리세요(더 큰 데이터는 파일로 넘어감).
 - 세 플랫폼 모두 대응하는 네이티브 라이브러리(`jpyrust.dll` / `jpyrust.dylib` / `jpyrust.so`)가 JAR 안에 들어있습니다 — 배포된 아티팩트를 쓸 때는 직접 빌드할 필요가 없습니다.
+
+## Docker 이미지에 Python 미리 준비하기
+
+첫 `initialize()`는 CPython을 내려받고 pip로 의존성을 설치합니다. 몇 초에서 몇 분이 걸리고 네트워크가 필요합니다. 이미지를 빌드할 때 JPyRust JAR의 `setup`을 실행해 두면 컨테이너는 모든 것이 준비된 상태로 시작합니다.
+
+```dockerfile
+FROM eclipse-temurin:21-jre
+RUN useradd --create-home app
+ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/3.4.0/jpyrust-3.4.0.jar /opt/jpyrust.jar
+USER app
+RUN java -jar /opt/jpyrust.jar setup --instance app --extras ml
+COPY --chown=app app.jar /app/app.jar
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+```
+
+애플리케이션은 같은 설정으로 초기화합니다. `new JPyRustBridge("app").extras("ml").initialize()`, Spring Boot starter라면 `jpyrust.instance-id=app`, `jpyrust.extras=ml`입니다. 이렇게 만든 이미지는 `--network none` 컨테이너에서 0.5초 만에 준비됐고, 이미지는 Python 약 160MB, `ml` venv 약 420MB만큼 커졌습니다.
+
+- **설정을 같게 맞추세요.** 인스턴스 디렉터리, Python 버전(또는 `--python`), torch 빌드, extras(순서까지), requirements 파일이 애플리케이션과 같을 때만 venv를 재사용합니다. 다르면 첫 `initialize()`에서 다시 설치하며, 네트워크가 없는 컨테이너에서는 실패합니다.
+- **같은 사용자로 실행하세요.** Python과 venv는 빌드한 사용자의 `~/.jpyrust` 아래에 들어가므로, 애플리케이션을 실행할 사용자로 `setup`을 돌리세요.
+- **JPyRust 버전을 애플리케이션 의존성과 같게 하세요.** 버전이 다르면 내장 requirements가 달라 다시 설치할 수 있습니다.
+- **직접 만든 작업:** 애플리케이션의 `moduleDir(...)`, `requirements(...)`와 같게 `--module-dir`, `--requirements`를 넘기세요.
+- **모델 파일은 포함되지 않습니다.** 내장 작업은 처음 쓸 때 가중치를 내려받습니다(YOLO·Whisper 가중치, `llm`의 Hugging Face 모델). 이미지에 복사하거나 볼륨으로 마운트하세요.
 
 ## 벤치마크 직접 돌려보기
 

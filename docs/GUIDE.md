@@ -15,6 +15,7 @@ A hands-on guide to installing, initializing, and calling JPyRust from a Java ap
   - [Linear Regression](#linear-regression)
 - [Multi-Instance Usage](#multi-instance-usage)
 - [Platform Notes](#platform-notes)
+- [Preparing Python in a Docker Image](#preparing-python-in-a-docker-image)
 - [Running the Benchmark Yourself](#running-the-benchmark-yourself)
 - [Troubleshooting](#troubleshooting)
 
@@ -152,8 +153,30 @@ Work directories default to `~/.jpyrust/<instanceId>`, so different `instanceId`
 ## Platform Notes
 
 - **Windows / macOS / Linux**: JPyRust downloads a portable CPython from python-build-standalone, verifies its SHA-256, caches it in `~/.jpyrust/cache` and builds a private venv (`~/.jpyrust/<instanceId>/venv`) from it. Nothing has to be installed beforehand. `pythonVersion("3.12")` and up pick a newer interpreter; changing it rebuilds the venv.
-- **Docker**: glibc-based images work; the first `initialize()` downloads Python into the container. Raise `--shm-size` for shared-memory buffers above Docker's 64 MB default (larger payloads fall back to files).
+- **Docker**: glibc-based images work; the first `initialize()` downloads Python into the container unless you [prepare it in the image](#preparing-python-in-a-docker-image). Raise `--shm-size` for shared-memory buffers above Docker's 64 MB default (larger payloads fall back to files).
 - All three platforms ship a matching native library (`jpyrust.dll` / `jpyrust.dylib` / `jpyrust.so`) inside the JAR — you don't need to build anything yourself to use the published artifact.
+
+## Preparing Python in a Docker Image
+
+The first `initialize()` downloads CPython and installs the requirements with pip, which takes from seconds to minutes and needs network access. Run `setup` from the JPyRust JAR while building the image, so containers start with everything in place:
+
+```dockerfile
+FROM eclipse-temurin:21-jre
+RUN useradd --create-home app
+ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/3.4.0/jpyrust-3.4.0.jar /opt/jpyrust.jar
+USER app
+RUN java -jar /opt/jpyrust.jar setup --instance app --extras ml
+COPY --chown=app app.jar /app/app.jar
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+```
+
+The application then initializes with the same settings: `new JPyRustBridge("app").extras("ml").initialize()`, or `jpyrust.instance-id=app` and `jpyrust.extras=ml` with the Spring Boot starter. Built this way, a container with `--network none` was ready in 0.5 s; the image grew by about 160 MB for Python and 420 MB for the `ml` venv.
+
+- **Use the same settings.** The venv is reused only when the instance directory, Python version (or `--python`), torch build, extras in the same order and requirements file match the application's. Otherwise the first `initialize()` installs again, which fails in a container without network.
+- **Use the same user.** Python and the venv go under the build user's `~/.jpyrust`, so run `setup` as the user that runs the application.
+- **Use the same JPyRust version** as the application's dependency. Another version can bundle different requirements and install again.
+- **Your own tasks:** pass `--module-dir` and `--requirements` the way the application sets `moduleDir(...)` and `requirements(...)`.
+- **Model files are not included.** The built-in tasks download weights on first use (YOLO and Whisper weights, Hugging Face models for `llm`). Copy them into the image or mount them as a volume.
 
 ## Running the Benchmark Yourself
 
