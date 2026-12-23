@@ -158,7 +158,7 @@ JitPack keeps serving every tag (`com.github.farmer0010.JPyRust:JPyRust:<tag>`, 
 Register any Python function as a task and call it from Java. You choose the Python dependencies, and nothing beyond `numpy` is installed unless you ask for it.
 
 ```python
-# tasks/text_tasks.py
+# python/tasks/text_tasks.py
 from jpyrust import task
 
 @task("WORD_COUNT")
@@ -168,17 +168,18 @@ def word_count(data: bytes, args: str):
 
 ```java
 JPyRustBridge bridge = new JPyRustBridge("text")
-        .requirements(Path.of("python/requirements.txt"))
         .moduleDir(Path.of("python/tasks"));
 bridge.initialize();
 
 String json = bridge.call("WORD_COUNT", "hello jpyrust");        // {"words": 2, "args": ""}
-byte[] raw = bridge.call("WORD_COUNT", bytes, "any args here");  // raw bytes in, raw bytes out
+byte[] input = "bytes work too".getBytes(StandardCharsets.UTF_8);
+byte[] raw = bridge.call("WORD_COUNT", input, "any args here");   // raw bytes in, raw bytes out
+bridge.close();
 ```
 
 * A task receives the input bytes and the `args` string. Returning `bytes` sends them as-is, `str` is UTF-8 encoded, anything else is sent as JSON. An exception becomes a `TaskFailedException` in Java.
 * Every `.py` file in each `moduleDir` is imported at daemon start. Task names are case-insensitive, and a registered task replaces a built-in one with the same name. A module that fails to import is reported on stderr and skipped.
-* `requirements(...)` replaces the bundled core `requirements.txt`; requirements of enabled extras are appended to it. The install is keyed by the file's SHA-256, so changing it re-runs `pip install` on the next `initialize()`.
+* For other packages, add `.requirements(Path.of("python/requirements.txt"))`. It replaces the bundled core `requirements.txt`; requirements of enabled extras are appended to it. The install is keyed by the file's SHA-256, so changing it re-runs `pip install` on the next `initialize()`.
 * Calls from several threads run in parallel with `workers(n)`; `callAsync(...)` returns a `CompletableFuture`. See [the API reference](docs/API.md) for every option.
 * `bridge.proxy(MyTasks.class)` implements a Java interface with tasks: each method calls the task named after it (or `@Task("NAME")`) and converts the result, so `double score(String text)` returns a `double`. See [Typed calls](docs/API.md#typed-calls).
 * With OpenTelemetry on the classpath, each call is a client span and its trace continues in Python: a task runs in a server span under it, so spans the task creates land in the same trace. See [Tracing](docs/API.md#tracing-opentelemetry).
