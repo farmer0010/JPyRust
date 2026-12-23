@@ -14,8 +14,8 @@ curl -s 'localhost:8080/ask?q=What%20is%20the%20JPyRust%20mascot%3F'
 ```
 
 ```
-[{"text":"JPyRust downloads CPython 3.11 by default; ...","score":0.547...}, ...]
-JPyRust downloads CPython 3.11 by default.
+[{"text":"JPyRust downloads CPython 3.12 by default; ...","score":0.547...}, ...]
+JPyRust downloads CPython 3.12 by default.
 The JPyRust mascot is a crab named Ferris-Py who wears a blue scarf.
 ```
 

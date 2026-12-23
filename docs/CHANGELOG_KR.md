@@ -1,6 +1,7 @@
 # 변경 이력
 
 * **Unreleased**
+    * **호환성 변경:** 기본 Python이 CPython 3.11에서 3.12로 바뀝니다(`pythonVersion`, `jpyrust.python-version`). 업그레이드 뒤 첫 `initialize()`에서 인스턴스마다 3.12를 내려받고 venv를 다시 만들며, 작업 코드는 3.12에서 돕니다. 3.12에서는 `distutils`, `imp`, `asynchat`, `asyncore`, `smtpd`가 빠졌습니다. 3.11을 계속 쓰려면 `pythonVersion("3.11")`을 설정하세요. 3.11도 같은 고정 버전으로 계속 지원합니다. [4.0.0으로 옮기기](COMPATIBILITY.md#migrating-to-400)를 보세요.
     * **보안:** GitHub 릴리스마다 Java API와 번들 네이티브 라이브러리에 들어간 Rust 크레이트의 CycloneDX SBOM을 첨부합니다. SECURITY.md에 대응 목표(7일 안에 접수 답변, 확인된 high·critical 문제는 30일 안에 패치)를 적었고, OpenSSF Scorecard 워크플로가 저장소 점수를 게시해 README 배지로 보여 줍니다.
 
 * **v3.5.1**

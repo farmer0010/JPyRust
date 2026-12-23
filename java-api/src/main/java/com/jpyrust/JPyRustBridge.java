@@ -35,7 +35,7 @@ import java.util.stream.StreamSupport;
 
 public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
-    private static final String DEFAULT_PYTHON_VERSION = "3.11";
+    private static final String DEFAULT_PYTHON_VERSION = "3.12";
     private static final List<String> AVAILABLE_EXTRAS = List.of("vision", "audio", "ml", "llm", "embedding");
     private static final System.Logger LOGGER = System.getLogger("com.jpyrust");
     static final Cleaner CLEANER = Cleaner.create();

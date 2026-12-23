@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class RagApplication {
 
     static final List<String> NOTES = List.of(
-            "JPyRust downloads CPython 3.11 by default; pythonVersion(\"3.12\"), \"3.13\", \"3.14\" or \"3.14t\" picks another.",
+            "JPyRust downloads CPython 3.12 by default; pythonVersion(\"3.11\"), \"3.13\", \"3.14\" or \"3.14t\" picks another.",
             "The embedding extra turns texts into unit-length vectors with the model set in jpyrust.embedding-model.",
             "A task that runs longer than jpyrust.task-timeout, 300 seconds by default, kills and restarts its worker.",
             "workers(4) starts four Python processes; threads(4) runs four calls at once inside one process.",

@@ -16,7 +16,7 @@
     <img src="https://img.shields.io/badge/Rust-1.70+-orange?logo=rust&style=for-the-badge" alt="Rust">
   </a>
   <a href="https://www.python.org/">
-    <img src="https://img.shields.io/badge/Python-3.11-blue?logo=python&style=for-the-badge" alt="Python">
+    <img src="https://img.shields.io/badge/Python-3.12-blue?logo=python&style=for-the-badge" alt="Python">
   </a>
 </p>
 
@@ -49,7 +49,7 @@
 * **ONNX Runtime for Java(또는 DJL)**: ONNX로 내보낼 수 있는 모델의 추론이고, 그 앞뒤 코드를 Java로 쉽게 쓸 수 있을 때. Python이 전혀 없고 모델이 JVM 안에서 돕니다. 대신 Python으로 짠 전처리·후처리(토크나이저, pandas, OpenCV, 직접 만든 코드)는 옮겨야 하고, LLM 스트리밍 같은 생성 루프는 옮길 코드가 더 많습니다.
 
 ### 🌟 왜 JPyRust인가요?
-* 📦 **의존성 하나, 설치 불필요**: 모든 OS에서 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)의 체크섬 검증된 CPython을 씁니다. 기본은 3.11이고 `pythonVersion(...)`으로 3.12~3.14를 고를 수 있으며, `~/.jpyrust/cache`에 캐시합니다. glibc 기반 Docker 이미지에서도 그대로 동작합니다.
+* 📦 **의존성 하나, 설치 불필요**: 모든 OS에서 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)의 체크섬 검증된 CPython을 씁니다. 기본은 3.12이고 `pythonVersion(...)`으로 3.11, 3.13, 3.14를 고를 수 있으며, `~/.jpyrust/cache`에 캐시합니다. glibc 기반 Docker 이미지에서도 그대로 동작합니다.
 * 🛡️ **장애 격리**: 세그폴트, `os._exit`, 멈춘 작업은 `WorkerCrashedException` / `WorkerTimeoutException`이 되고 워커가 다시 뜹니다. JVM이 같이 죽지 않습니다.
 * 🚀 **공유 메모리 IPC**: 입출력이 재사용하는 공유 메모리 버퍼로 오가며, 측정한 크기(16B~1MB)에서 루프백 HTTP 호출보다 5.2~11.4배 빠릅니다.
 * 🔄 **멀티코어 Python**: `workers(4)`는 브리지 하나 뒤에 Python 프로세스 4개를 띄웁니다. CPU를 쓰는 코드에서 워커 1개보다 처리량이 2.9배이고, GIL 하나에 묶인 구조로는 할 수 없는 일입니다. `threads(n)`은 프로세스 하나가 호출 여러 개를 동시에 받아, 모델을 한 번만 올립니다.
@@ -346,7 +346,7 @@ CUDA·MPS 메모리 부족은 `GpuOutOfMemoryException`으로 오고, 메모리�
 <summary><strong>🐍 3. Python 의존성 문제</strong></summary>
 
 * **모든 OS:** 첫 `initialize()` 때 OS와 아키텍처(Windows x86_64, macOS와 Linux(glibc 또는 musl)의 x86_64/aarch64)에 맞는 python-build-standalone의 포터블 CPython을 내려받아, 라이브러리에 들어 있는 SHA-256 해시로 검증하고 `~/.jpyrust/cache`에 풉니다. 그다음 `~/.jpyrust/<instanceId>/venv`에 전용 venv를 만들고 `requirements.txt`와 켠 extra를 설치합니다. 미리 설치할 것은 없지만(`tar`만 있으면 되는데, Windows 10 이상·macOS·주요 Linux에는 기본으로 있습니다) 첫 실행에는 GitHub와 PyPI에 접속할 수 있어야 합니다(다운로드는 `https.proxyHost`, pip은 `HTTPS_PROXY`를 따름). venv는 인스턴스 디렉터리당 한 번만 만들며(`.installed` 마커로 추적), 새로 설치하려면 해당 디렉터리를 지우면 됩니다. 다운로드 실패·체크섬 불일치·pip 오류가 나면 `initialize()`가 예외를 던집니다. Alpine(musl)에서는 musl용 빌드를 내려받고, pip은 `musllinux` wheel을 설치합니다.
-* **Python 버전:** `pythonVersion("3.13")`으로 CPython 3.11(기본), 3.12, 3.13, 3.14 중 하나를 고릅니다. 바꾸면 다음 `initialize()` 때 인스턴스의 venv를 다시 만듭니다. 기본 의존성은 `numpy` 2.4.6, 내장 extras는 torch 2.14와 최신 패키지(`ultralytics` 8.4, `openai-whisper` 20250625, `pandas` 3)로, 모든 버전에서 같게 고정돼 있습니다. 2.x는 3.11~3.12에서 `numpy` 1.26과 torch 2.2를 썼습니다. 자세한 내용은 [3.0.0으로 옮기기](COMPATIBILITY.md#migrating-to-300)를 보세요.
+* **Python 버전:** `pythonVersion("3.13")`으로 CPython 3.11, 3.12(기본), 3.13, 3.14 중 하나를 고릅니다. 바꾸면 다음 `initialize()` 때 인스턴스의 venv를 다시 만듭니다. 기본 의존성은 `numpy` 2.4.6, 내장 extras는 torch 2.14와 최신 패키지(`ultralytics` 8.4, `openai-whisper` 20250625, `pandas` 3)로, 모든 버전에서 같게 고정돼 있습니다. 2.x는 3.11~3.12에서 `numpy` 1.26과 torch 2.2를 썼습니다. 자세한 내용은 [3.0.0으로 옮기기](COMPATIBILITY.md#migrating-to-300)를 보세요.
 * 내장 작업이 `requires extras(...)` 오류를 내면 `extras(...)`로 해당 extra를 켜세요.
 * **오프라인 / 사내망:** `python(Path.of("/usr/bin/python3.11"))`을 지정하면 내려받는 대신 이미 있는 인터프리터로 venv를 만듭니다(`python -m venv --system-site-packages`). 모든 OS에서 동작합니다. 그 인터프리터에 이미 설치된 패키지는 그대로 쓰므로, pip은 빠진 것만 내려받습니다. 사내 패키지 저장소는 표준 `PIP_INDEX_URL` / `PIP_TRUSTED_HOST` 환경 변수나 `pip.conf`로 지정하면 pip 자식 프로세스가 그대로 이어받습니다. 인터프리터는 인스턴스 디렉터리를 처음 구성할 때 정해지므로, 바꾸려면 새 디렉터리를 쓰세요.
 * **Docker:** glibc 기반 이미지(예: `eclipse-temurin`)는 그대로 동작합니다. 첫 `initialize()`가 컨테이너 안으로 Python을 내려받습니다. 빌드 때 미리 넣으려면 `RUN java -jar jpyrust-3.5.1.jar setup ...`을 실행하거나([가이드](GUIDE_KR.md#docker-이미지에-python-미리-준비하기)), 이미지에 Python을 설치하고 `python(...)`으로 넘기세요. Docker 기본 `/dev/shm`(64MB)이 공유 메모리 버퍼 크기를 제한하며, 그보다 큰 데이터는 자동으로 파일로 넘어갑니다. 한도는 `--shm-size`로 늘릴 수 있습니다.

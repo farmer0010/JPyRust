@@ -12,10 +12,10 @@
 | macOS Intel | Yes | Built only (cross-compiled, no Intel runner) |
 | Windows x86_64 | Yes | `windows-latest`, with a real Python worker and the full `vision`/`audio`/`ml` install |
 | Linux musl (Alpine) x86_64 and aarch64 | Yes, detected from `/lib/ld-musl-*.so.1`; Python is the python-build-standalone musl build | `java-api` tests with a real Python worker in `alpine:3.22` on both architectures |
-| Python (downloaded) | CPython 3.11.18 (default), 3.12.16, 3.13.18 or 3.14.10 via `pythonVersion(...)`, on every OS | 3.11 in every Java test job; switching 3.12 → 3.13 → 3.14 in every Java test job |
+| Python (downloaded) | CPython 3.11.18, 3.12.16 (default), 3.13.18 or 3.14.10 via `pythonVersion(...)`, on every OS | 3.12 in every Java test job; switching 3.12 → 3.13 → 3.14 in every Java test job |
 | Built-in extras (`vision`, `audio`, `ml`, `llm`) | Python 3.11–3.14, all with torch 2.14; every pin resolves to wheels on macOS arm64, Linux x86_64/aarch64 and Windows x86_64 | 3.11, full install on Windows; 3.11–3.14 installed and run on Apple Silicon |
 | NVIDIA GPUs (`devices`, `torch`) | Linux and Windows x86_64 with an NVIDIA driver; torch builds from download.pytorch.org | Not tested: CI has no GPU runners. Device pinning, OOM handling and the `cpu` torch build are tested on CPU |
-| Python (`python(Path)`) | 3.11 tested; other CPython 3.x with `venv` and `pip` should work, and the built-in extras choose their pins from the interpreter's version | Windows job (setup-python 3.11) |
+| Python (`python(Path)`) | 3.12 tested; other CPython 3.x with `venv` and `pip` should work, and the built-in extras choose their pins from the interpreter's version | Windows job (setup-python 3.12) |
 
 The JitPack build carries natives for Linux x86_64, macOS Apple Silicon and Windows x86_64. The JAR attached to each GitHub Release and the Maven Central artifact carry all seven, including the two musl builds.
 
@@ -40,6 +40,14 @@ The wire protocol between the native library and `ai_worker.py`, the layout of `
 | Bug fixes, dependency pins, performance | Patch |
 
 Every release lists behavior changes first in [CHANGELOG.md](CHANGELOG.md). Deprecated API keeps working for at least one minor release before removal in the next major.
+
+## Migrating to 4.0.0
+
+4.0.0 downloads CPython 3.12 instead of 3.11 when `pythonVersion(...)` is not set. The Java API, the pins and the task contract are unchanged.
+
+* **Each instance rebuilds its venv once.** The first `initialize()` after the upgrade downloads CPython 3.12 (about 80 MB, once per machine) and reinstalls the requirements. In a container, rebuild the image with `setup` from the new JAR ([guide](GUIDE.md#preparing-python-in-a-docker-image)).
+* **Check task code against Python 3.12.** 3.12 removed `distutils`, `imp`, `asynchat`, `asyncore` and `smtpd`, and packages pinned in your own requirements need 3.12 wheels.
+* **To stay on 3.11**, set `pythonVersion("3.11")`, `jpyrust.python-version: 3.11` or `JPYRUST_PYTHON_VERSION=3.11`. 3.11 remains supported with the same pins until its end of life in October 2027.
 
 ## Migrating to 3.0.0
 

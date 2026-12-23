@@ -283,7 +283,7 @@ jobs:
       id: py
       uses: actions/setup-python@v7
       with:
-        python-version: '3.11'
+        python-version: '3.12'
 
     - name: Provision embedded Python on first initialize
       shell: bash
@@ -316,7 +316,7 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v7
       with:
-        python-version: '3.11'
+        python-version: '3.12'
 
     - name: Install test dependencies
       run: pip install numpy opencv-python-headless pytest pyarrow pandas polars "$(grep "^transformers==" python-core/extras/llm.txt)"

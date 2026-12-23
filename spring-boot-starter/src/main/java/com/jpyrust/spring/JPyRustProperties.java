@@ -15,7 +15,7 @@ public class JPyRustProperties {
     private List<Path> moduleDirs = new ArrayList<>();
     private List<String> extras = new ArrayList<>();
     private Path python;
-    private String pythonVersion = "3.11";
+    private String pythonVersion = "3.12";
     private String torch = "default";
     private List<String> devices = new ArrayList<>();
     private int workers = 1;

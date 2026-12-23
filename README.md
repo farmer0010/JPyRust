@@ -16,7 +16,7 @@
     <img src="https://img.shields.io/badge/Rust-1.70+-orange?logo=rust&style=for-the-badge" alt="Rust">
   </a>
   <a href="https://www.python.org/">
-    <img src="https://img.shields.io/badge/Python-3.11-blue?logo=python&style=for-the-badge" alt="Python">
+    <img src="https://img.shields.io/badge/Python-3.12-blue?logo=python&style=for-the-badge" alt="Python">
   </a>
 </p>
 
@@ -49,7 +49,7 @@ Which one to pick:
 * **ONNX Runtime for Java (or DJL)** when the work is inference of a model that exports to ONNX and the code around it is easy to write in Java: no Python at all, and the model runs inside the JVM. Pre- and post-processing written in Python (tokenizers, pandas, OpenCV, your own code) has to be ported, and generation loops such as an LLM's streaming need more of it.
 
 ### 🌟 Why JPyRust?
-* 📦 **One dependency, nothing to install**: a checksum-verified CPython from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) on every OS, 3.11 by default or 3.12–3.14 with `pythonVersion(...)`, cached in `~/.jpyrust/cache`. Docker images based on glibc work as-is.
+* 📦 **One dependency, nothing to install**: a checksum-verified CPython from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) on every OS, 3.12 by default or 3.11, 3.13 and 3.14 with `pythonVersion(...)`, cached in `~/.jpyrust/cache`. Docker images based on glibc work as-is.
 * 🛡️ **Crash isolation**: a segfault, `os._exit` or a hung task raises `WorkerCrashedException` / `WorkerTimeoutException` and the worker is respawned; the JVM never goes down with it.
 * 🚀 **Shared-memory IPC**: inputs and outputs travel through reusable shared-memory buffers, 5.2–11.4× faster than a loopback HTTP call at the payload sizes measured (16 B to 1 MB).
 * 🔄 **Multi-core Python**: `workers(4)` runs four Python processes behind one bridge — 2.9× the throughput of one worker on CPU-bound code, which a single-GIL design cannot do. `threads(n)` takes several calls at once in one process, so a model is loaded once.
@@ -347,7 +347,7 @@ A CUDA or MPS out-of-memory error throws `GpuOutOfMemoryException` and restarts 
 <summary><strong>🐍 3. Python Dependency Issues</strong></summary>
 
 * **Every OS:** on the first `initialize()`, JPyRust downloads a portable CPython build from python-build-standalone for your OS and architecture (Windows x86_64, macOS and Linux on x86_64/aarch64, glibc or musl), verifies it against a SHA-256 hash built into the library, unpacks it into `~/.jpyrust/cache`, creates a private venv at `~/.jpyrust/<instanceId>/venv` and installs `requirements.txt` plus the enabled extras into it. Nothing needs to be installed beforehand (`tar` must be on `PATH`, as it is on Windows 10+, macOS and mainstream Linux), but the first run needs network access to GitHub and PyPI (honoring `https.proxyHost` for the download and `HTTPS_PROXY` for pip). The venv is built once per instance directory (tracked by a `.installed` marker); delete that directory to force a clean reinstall. A failed download, checksum mismatch or pip error makes `initialize()` throw. On Alpine (musl) it downloads the musl build, and pip installs `musllinux` wheels.
-* **Python version:** `pythonVersion("3.13")` picks CPython 3.11 (default), 3.12, 3.13 or 3.14. Changing it rebuilds the instance's venv on the next `initialize()`. The bundled core requirements pin `numpy` 2.4.6, and the built-in extras pin torch 2.14 with current releases (`ultralytics` 8.4, `openai-whisper` 20250625, `pandas` 3), the same on every version. 2.x used `numpy` 1.26 and torch 2.2 on 3.11–3.12, see [Migrating to 3.0.0](docs/COMPATIBILITY.md#migrating-to-300).
+* **Python version:** `pythonVersion("3.13")` picks CPython 3.11, 3.12 (default), 3.13 or 3.14. Changing it rebuilds the instance's venv on the next `initialize()`. The bundled core requirements pin `numpy` 2.4.6, and the built-in extras pin torch 2.14 with current releases (`ultralytics` 8.4, `openai-whisper` 20250625, `pandas` 3), the same on every version. 2.x used `numpy` 1.26 and torch 2.2 on 3.11–3.12, see [Migrating to 3.0.0](docs/COMPATIBILITY.md#migrating-to-300).
 * If a built-in task reports `requires extras(...)`, add that extra with `extras(...)`.
 * **Offline / intranet:** `python(Path.of("/usr/bin/python3.11"))` builds the venv from an interpreter you already have (`python -m venv --system-site-packages`) instead of downloading one, on every OS. Packages already installed for that interpreter are reused, so pip only fetches what is missing. Point pip at an internal index with the standard `PIP_INDEX_URL` / `PIP_TRUSTED_HOST` environment variables or a `pip.conf`; the pip child process inherits them. The interpreter is chosen when the instance directory is first set up, so use a fresh directory to switch.
 * **Docker:** glibc-based images (e.g. `eclipse-temurin`) work as-is: the first `initialize()` downloads Python into the container. Bake it in at build time with `RUN java -jar jpyrust-3.5.1.jar setup ...` ([guide](docs/GUIDE.md#preparing-python-in-a-docker-image)), or install Python in the image and pass it with `python(...)`. Docker's default 64 MB `/dev/shm` caps the shared-memory buffers; larger payloads go through files automatically, or raise the limit with `--shm-size`.
