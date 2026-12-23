@@ -1,6 +1,7 @@
 # Changelog
 
 * **Unreleased**
+    * **Fix:** The `embedding` extra pools the way the model's sentence-transformers config says (first token for `bge`, last token for `Qwen3-Embedding`) instead of always taking the mean. With the mean, `bge-small-en-v1.5` vectors had a cosine similarity of only 0.95 to sentence-transformers' vectors for the same text, and `Qwen3-Embedding-0.6B` 0.75; now all three tested models give the same vectors.
     * **Docs:** [`examples/rag`](../examples/rag) answers questions from its own notes with retrieval: the `embedding` extra fills a Spring AI `SimpleVectorStore` and the `llm` extra answers through `ChatClient` with a `QuestionAnswerAdvisor`, both models in the workers.
 
 * **v3.5.0**

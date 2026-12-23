@@ -1,6 +1,7 @@
 # 변경 이력
 
 * **Unreleased**
+    * **수정:** `embedding` extra가 항상 평균을 내는 대신 모델의 sentence-transformers 설정대로 pooling합니다(`bge`는 첫 토큰, `Qwen3-Embedding`은 마지막 토큰). 평균을 쓰면 같은 텍스트에 대해 sentence-transformers 벡터와의 코사인 유사도가 `bge-small-en-v1.5`는 0.95, `Qwen3-Embedding-0.6B`는 0.75에 그쳤고, 이제 시험한 세 모델 모두 같은 벡터를 냅니다.
     * **문서:** [`examples/rag`](../examples/rag)는 검색 증강으로 자체 노트에서 질문에 답합니다. `embedding` extra가 Spring AI `SimpleVectorStore`를 채우고, `llm` extra가 `QuestionAnswerAdvisor`를 단 `ChatClient`로 답하며, 두 모델 모두 워커에서 돕니다.
 
 * **v3.5.0**

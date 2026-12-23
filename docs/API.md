@@ -263,7 +263,8 @@ NDArray vectors = NDArray.fromNpy(bridge.call("EMBED",
 vectors.shape();   // [2, 384]
 ```
 
-* Each vector is the mean of the model's last hidden states over the text's tokens, scaled to length 1, so a dot product is the cosine similarity. That is the pooling of sentence-transformers models such as `all-MiniLM-L6-v2`; models trained for CLS pooling or with an instruction prefix (`query: `) need it done in a task of your own.
+* Each vector pools the model's last hidden states the way the model's sentence-transformers config (`1_Pooling/config.json`) says: the mean over the text's tokens (`all-MiniLM-L6-v2`, `e5`), the first token (`bge`) or the last token (`Qwen3-Embedding`). Without that file it takes the mean. The vector is scaled to length 1, so a dot product is the cosine similarity; for these three models it matched sentence-transformers' output to a cosine of 1.0000.
+* Models that expect an instruction prefix (`query: `, `passage: `) get the text as sent, so add the prefix to the text yourself.
 * Texts longer than the model's limit are truncated. All texts of one call go to the model as one padded batch.
 * If the model is not set or fails to load, `EMBED` throws `TaskFailedException` with the reason.
 
