@@ -214,7 +214,7 @@ All are unchecked.
 | Exception | When | Worker state |
 | --- | --- | --- |
 | `IllegalStateException` | Call before `initialize()` or after `close()` | — |
-| `TaskFailedException` | The Python task raised; the message carries `ExceptionType: message` | Keeps running |
+| `TaskFailedException` | The Python task raised; the message carries `ExceptionType: message` and the last frames that raised it, such as `(score_tasks.py:14 in score > features.py:30 in parse)` | Keeps running |
 | `WorkerTimeoutException` | The task exceeded the task timeout, or startup exceeded the startup timeout | Killed; respawned on the next call |
 | `WorkerCrashedException` | The process exited or died (segfault, `os._exit`, OOM kill) | Respawned on the next call |
 | `GpuOutOfMemoryException` | The task raised CUDA `OutOfMemoryError` or MPS `out of memory`; a subclass of `TaskFailedException` | Restarted, so the next call starts with free GPU memory |
