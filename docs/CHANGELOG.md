@@ -1,6 +1,7 @@
 # Changelog
 
 * **Unreleased**
+    * **Feature:** `TaskFailedException` names where the Python exception was raised: its message ends with up to five frames, outermost first, such as `ERROR ValueError: bad input (score_tasks.py:14 in score > features.py:30 in parse)`. The `ERROR ExceptionType: message` start is unchanged, so code that compares whole messages needs to compare the start instead.
     * **Dependencies:** The core requirements and the built-in extras pin `numpy` 2.4.6 instead of 2.3.5. It is the last `numpy` release that supports Python 3.11, the default; `numpy` 2.5, scipy 1.18 and scikit-learn 1.10 require 3.12 and stay out until the default moves.
 
 * **v3.4.0**
