@@ -5,6 +5,7 @@
 [![Build Status](https://img.shields.io/github/actions/workflow/status/farmer0010/JPyRust/build.yml?style=flat-square&logo=github&label=Build)](https://github.com/farmer0010/JPyRust/actions)
 [![Release](https://img.shields.io/github/v/release/farmer0010/JPyRust?style=flat-square&color=blue&label=Release)](https://jitpack.io/#farmer0010/JPyRust)
 [![License](https://img.shields.io/github/license/farmer0010/JPyRust?style=flat-square&color=green)](../LICENSE)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/farmer0010/JPyRust/badge)](https://scorecard.dev/viewer/?uri=github.com/farmer0010/JPyRust)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey?style=flat-square)
 
 <p align="center">

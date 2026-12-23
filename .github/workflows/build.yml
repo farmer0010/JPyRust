@@ -422,12 +422,10 @@ jobs:
         ls -l release
 
     - uses: actions/checkout@v7
-      if: env.MAVEN_CENTRAL_USERNAME != ''
       with:
         path: source
 
     - name: Set up Java
-      if: env.MAVEN_CENTRAL_USERNAME != ''
       uses: actions/setup-java@v6
       with:
         distribution: 'temurin'
@@ -448,6 +446,18 @@ jobs:
         token=$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 -w0)
         curl --fail-with-body -X POST "https://central.sonatype.com/api/v1/publisher/upload?publishingType=AUTOMATIC&name=jpyrust-${GITHUB_REF_NAME}" \
           -H "Authorization: Bearer $token" -F bundle=@build/central-bundle.zip
+
+    - name: Generate SBOMs of the Java API and the bundled native library
+      continue-on-error: true
+      shell: bash
+      working-directory: source
+      run: |
+        version=${GITHUB_REF_NAME#v}
+        ./gradlew :java-api:cyclonedxDirectBom -Pversion=$version --console=plain
+        cp java-api/build/reports/cyclonedx-direct/bom.json ../release/jpyrust-$version-java.cdx.json
+        cargo install cargo-cyclonedx --version 0.5.10 --locked
+        (cd rust-bridge && cargo cyclonedx -f json --no-build-deps --override-filename sbom)
+        cp rust-bridge/sbom.json ../release/jpyrust-$version-native.cdx.json
 
     - name: Create Release
       uses: softprops/action-gh-release@v3
