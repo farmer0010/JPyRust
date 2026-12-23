@@ -33,7 +33,7 @@ dependencies {
     compileOnly("io.opentelemetry:opentelemetry-api:1.68.0")
     compileOnly("org.graalvm.sdk:nativeimage:25.6.5.1")
     testImplementation("org.graalvm.sdk:nativeimage:25.6.5.1")
-    testImplementation("io.opentelemetry:opentelemetry-sdk:1.68.0")
+    testImplementation("io.opentelemetry:opentelemetry-sdk:1.69.1")
     testImplementation("io.opentelemetry:opentelemetry-sdk-testing:1.68.0")
     testImplementation("org.apache.arrow:arrow-vector:20.0.0")
     testRuntimeOnly("org.apache.arrow:arrow-memory-unsafe:20.0.0")
