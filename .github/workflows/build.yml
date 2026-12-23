@@ -151,7 +151,7 @@ jobs:
       shell: bash
       env:
         JPYRUST_PROVISION_TEST: "true"
-      run: .github/scripts/gradle-retry.sh :java-api:test :spring-boot-starter:test :spring-boot-starter:boot4Test :demo-web:compileJava :examples:quickstart:compileJava :examples:spring-boot:compileJava :examples:llm-chat:compileJava :benchmarks:jmhClasses --console=plain
+      run: .github/scripts/gradle-retry.sh :java-api:test :spring-boot-starter:test :spring-boot-starter:boot4Test :demo-web:compileJava :examples:quickstart:compileJava :examples:spring-boot:compileJava :examples:llm-chat:compileJava :examples:rag:compileJava :benchmarks:jmhClasses --console=plain
 
     - name: Check that calls from virtual threads do not pin their carrier (Java 21)
       shell: bash

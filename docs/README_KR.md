@@ -245,7 +245,7 @@ try (JPyRustBridge llm = new JPyRustBridge("chat").extras("llm").llmModel("Huggi
 }
 ```
 
-Spring Boot 4와 Spring AI를 쓰면 `jpyrust.llm-model`만 설정해도 Spring AI `ChatModel`이 생겨, `ChatClient`로 로컬 모델을 그대로 쓸 수 있습니다. `jpyrust.embedding-model`을 설정하면 `VectorStore`에 쓸 `EmbeddingModel`도 생깁니다([자세히](API.md#spring-ai)).
+Spring Boot 4와 Spring AI를 쓰면 `jpyrust.llm-model`만 설정해도 Spring AI `ChatModel`이 생겨, `ChatClient`로 로컬 모델을 그대로 쓸 수 있습니다. `jpyrust.embedding-model`을 설정하면 `VectorStore`에 쓸 `EmbeddingModel`도 생깁니다([자세히](API.md#spring-ai)). [`examples/rag`](../examples/rag)는 둘을 묶어 검색 증강 답변을 보여 줍니다.
 
 ```java
 import com.jpyrust.JPyRustBridge;

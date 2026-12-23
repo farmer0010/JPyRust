@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Docs:** [`examples/rag`](../examples/rag) answers questions from its own notes with retrieval: the `embedding` extra fills a Spring AI `SimpleVectorStore` and the `llm` extra answers through `ChatClient` with a `QuestionAnswerAdvisor`, both models in the workers.
+
 * **v3.5.0**
     * **Feature:** `extras("embedding")` with `embeddingModel(...)` adds the task `EMBED`, which turns a JSON array of texts into a float32 `NDArray` of unit-length sentence embeddings (mean pooling, as sentence-transformers models use). With Spring AI 2.x and `jpyrust.embedding-model` set, the starter registers `JPyRustEmbeddingModel`, a Spring AI `EmbeddingModel`, so a `VectorStore` indexes and searches with a local model. It backs off when another `EmbeddingModel` is defined.
     * **Feature:** `TaskFailedException` names where the Python exception was raised: its message ends with up to five frames, outermost first, such as `ERROR ValueError: bad input (score_tasks.py:14 in score > features.py:30 in parse)`. The `ERROR ExceptionType: message` start is unchanged, so code that compares whole messages needs to compare the start instead.

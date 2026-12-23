@@ -1,0 +1,6 @@
+jpyrust:
+  instance-id: rag
+  extras: llm, embedding
+  llm-model: Qwen/Qwen2.5-1.5B-Instruct
+  embedding-model: sentence-transformers/all-MiniLM-L6-v2
+  task-timeout: 120s
