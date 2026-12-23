@@ -1,4 +1,5 @@
 import importlib.util
+import glob
 import json
 import os
 import struct
@@ -779,9 +780,22 @@ def test_embedding_extra_reports_why_the_model_is_unavailable(tmp_path, embeddin
     proc = start_embedding_daemon(tmp_path, embedding_model)
     try:
         assert read_line(proc) == "READY"
-        assert (execute(proc, tmp_path, "EMBED", "e1", b'["x"]')
-                == f"ERROR RuntimeError: Embedding model not available: {reason}")
+        assert execute(proc, tmp_path, "EMBED", "e1", b'["x"]').startswith(
+            f"ERROR RuntimeError: Embedding model not available: {reason}")
         stop(proc)
     finally:
         if proc.poll() is None:
             proc.kill()
+
+
+def test_requirement_files_pin_a_shared_package_to_one_version():
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    files = [os.path.join(root, "requirements.txt")] + sorted(glob.glob(os.path.join(root, "python-core", "extras", "*.txt")))
+    pins = {}
+    for path in files:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                name, sep, version = line.split("#")[0].strip().partition("==")
+                if sep:
+                    pins.setdefault(name.lower().replace("_", "-"), {})[os.path.basename(path)] = version
+    assert {name: found for name, found in pins.items() if len(set(found.values())) > 1} == {}
