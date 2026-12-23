@@ -45,6 +45,7 @@
 * **JPyRust**: 이미 배포하는 Java 서비스 옆에서 Python을 돌릴 때. 의존성 하나로 끝내고 싶고, Python 쪽 크래시나 멈춤(네이티브 확장, GPU 코드, 외부 모델)이 JVM을 끌고 내려가면 안 되며, 같은 프로세스 방식보다 호출당 8µs쯤 더 드는 비용이 실제 작업에 비해 작을 때.
 * **같은 프로세스 방식 (Jep, Pemja)**: 아주 작은 호출을 수백만 번 해서 2µs와 11µs의 차이가 중요하고, Python 코드가 죽지 않는다고 믿을 수 있으며, 서버마다 네이티브 브리지를 빌드해 배포할 수 있을 때.
 * **Python HTTP·gRPC 서비스**: 이 JVM 말고도 같은 Python을 부르는 클라이언트가 있거나, Java 애플리케이션과 따로 확장·배포해야 할 때.
+* **ONNX Runtime for Java(또는 DJL)**: ONNX로 내보낼 수 있는 모델의 추론이고, 그 앞뒤 코드를 Java로 쉽게 쓸 수 있을 때. Python이 전혀 없고 모델이 JVM 안에서 돕니다. 대신 Python으로 짠 전처리·후처리(토크나이저, pandas, OpenCV, 직접 만든 코드)는 옮겨야 하고, LLM 스트리밍 같은 생성 루프는 옮길 코드가 더 많습니다.
 
 ### 🌟 왜 JPyRust인가요?
 * 📦 **의존성 하나, 설치 불필요**: 모든 OS에서 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)의 체크섬 검증된 CPython을 씁니다. 기본은 3.11이고 `pythonVersion(...)`으로 3.12~3.14를 고를 수 있으며, `~/.jpyrust/cache`에 캐시합니다. glibc 기반 Docker 이미지에서도 그대로 동작합니다.
