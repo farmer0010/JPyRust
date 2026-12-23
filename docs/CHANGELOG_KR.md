@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **수정:** `embedding` extra가 항상 평균을 내는 대신 모델의 sentence-transformers 설정대로 pooling합니다(`bge`는 첫 토큰, `Qwen3-Embedding`은 마지막 토큰). 평균을 쓰면 같은 텍스트에 대해 sentence-transformers 벡터와의 코사인 유사도가 `bge-small-en-v1.5`는 0.95, `Qwen3-Embedding-0.6B`는 0.75에 그쳤고, 이제 시험한 세 모델 모두 같은 벡터를 냅니다.
+
 * **v3.5.0**
     * **기능:** `extras("embedding")`과 `embeddingModel(...)`로 `EMBED` 작업을 추가했습니다. 텍스트 JSON 배열을 길이 1로 정규화한 문장 임베딩(sentence-transformers 계열의 mean pooling)의 float32 `NDArray`로 바꿉니다. Spring AI 2.x에서 `jpyrust.embedding-model`을 설정하면 starter가 Spring AI `EmbeddingModel`인 `JPyRustEmbeddingModel`을 등록해, `VectorStore`가 로컬 모델로 색인하고 검색합니다. 다른 `EmbeddingModel`이 있으면 등록하지 않습니다.
     * **기능:** `TaskFailedException`이 Python 예외가 난 위치를 알려 줍니다. 메시지 끝에 바깥쪽부터 최대 5개 프레임이 붙습니다. 예: `ERROR ValueError: bad input (score_tasks.py:14 in score > features.py:30 in parse)`. 앞부분 `ERROR 예외타입: 메시지`는 그대로이므로, 메시지 전체를 비교하던 코드는 앞부분만 비교하도록 바꾸세요.
