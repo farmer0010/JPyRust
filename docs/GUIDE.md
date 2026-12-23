@@ -181,15 +181,14 @@ The application then initializes with the same settings: `new JPyRustBridge("app
 
 ## Running the Benchmark Yourself
 
-The repo ships a real, runnable latency benchmark — no mocks, no hardcoded numbers:
+The benchmarks are JMH runs against real Python workers, no mocks or hardcoded numbers:
 
 ```bash
-./gradlew :java-api:compileTestJava
-java -cp java-api/build/classes/java/main:java-api/build/classes/java/test:java-api/build/resources/main \
-     com.jpyrust.LatencyBenchmark
+./gradlew :benchmarks:jmh                                   # about 7 minutes; results in benchmarks/build/results/jmh/results.json
+./gradlew :benchmarks:jmh -PjmhIncludes=CallLatencyBenchmark   # one benchmark class
 ```
 
-It runs real YOLOv8n inference on `sample.png`, comparing a cold Python subprocess spawn per call against the persistent SHMEM daemon. See the [Performance Benchmark section](../README.md#-performance-benchmark) in the README for what to expect and why the numbers look the way they do.
+[BENCHMARKS.md](BENCHMARKS.md) lists what each one measures, the numbers on an Apple M5, and how to add Jep for the in-process comparison.
 
 ## Debugging Python Tasks
 

@@ -181,15 +181,14 @@ ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 
 ## 벤치마크 직접 돌려보기
 
-이 레포에는 실제로 돌아가는 실측 레이턴시 벤치마크가 포함되어 있습니다.
+벤치마크는 실제 Python 워커를 대상으로 하는 JMH 측정이며, mock이나 하드코딩한 수치는 없습니다.
 
 ```bash
-./gradlew :java-api:compileTestJava
-java -cp java-api/build/classes/java/main:java-api/build/classes/java/test:java-api/build/resources/main \
-     com.jpyrust.LatencyBenchmark
+./gradlew :benchmarks:jmh                                   # 약 7분, 결과는 benchmarks/build/results/jmh/results.json
+./gradlew :benchmarks:jmh -PjmhIncludes=CallLatencyBenchmark   # 클래스 하나만
 ```
 
-`sample.png`에 대해 실제 YOLOv8n 추론을 돌려서, 매번 새로 띄우는 콜드 Python subprocess와 상시 대기 SHMEM 데몬을 비교합니다. 어떤 수치가 나오고 왜 그런 모양인지는 README의 [성능 벤치마크 섹션](README_KR.md#-성능-벤치마크)을 참고하세요.
+각 벤치마크가 무엇을 재는지, Apple M5에서의 수치, in-process 비교를 위해 Jep을 넣는 방법은 [BENCHMARKS.md](BENCHMARKS.md)에 있습니다.
 
 ## Python 작업 디버깅
 
