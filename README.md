@@ -45,6 +45,7 @@ Which one to pick:
 * **JPyRust** when Python runs next to a Java service you already deploy: you want one dependency, a crash or hang in Python (native extensions, GPU code, third-party models) must not take the JVM down, and a call costing about 8 µs more than in-process is small next to the work it does.
 * **In-process (Jep, Pemja)** when you make millions of very small calls where 2 µs versus 11 µs matters, trust the Python code not to crash, and can build and ship the native bridge for every host.
 * **A Python HTTP or gRPC service** when other clients besides this JVM call the same Python, or it has to scale and deploy separately from the Java application.
+* **ONNX Runtime for Java (or DJL)** when the work is inference of a model that exports to ONNX and the code around it is easy to write in Java: no Python at all, and the model runs inside the JVM. Pre- and post-processing written in Python (tokenizers, pandas, OpenCV, your own code) has to be ported, and generation loops such as an LLM's streaming need more of it.
 
 ### 🌟 Why JPyRust?
 * 📦 **One dependency, nothing to install**: a checksum-verified CPython from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) on every OS, 3.11 by default or 3.12–3.14 with `pythonVersion(...)`, cached in `~/.jpyrust/cache`. Docker images based on glibc work as-is.
