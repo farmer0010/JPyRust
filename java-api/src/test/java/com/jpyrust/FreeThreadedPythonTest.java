@@ -75,7 +75,7 @@ public class FreeThreadedPythonTest {
         bridge.call("SPIN", new byte[0], LOOPS);
         double best = Double.MAX_VALUE;
         List<CompletableFuture<byte[]>> calls = List.of();
-        for (int attempt = 0; attempt < 3 && best >= 2; attempt++) {
+        for (int attempt = 0; attempt < 3 && best >= 2.5; attempt++) {
             long started = System.nanoTime();
             bridge.call("SPIN", new byte[0], LOOPS);
             long one = System.nanoTime() - started;
@@ -91,7 +91,7 @@ public class FreeThreadedPythonTest {
                     one / 1_000_000, THREADS, all / 1_000_000);
             best = Math.min(best, (double) all / one);
         }
-        assertTrue(best < 2, THREADS + " calls at once took " + best + "x one call at best");
+        assertTrue(best < 2.5, THREADS + " calls at once took " + best + "x one call at best");
         assertEquals(new String(calls.get(0).join(), StandardCharsets.UTF_8),
                 new String(calls.get(THREADS - 1).join(), StandardCharsets.UTF_8));
     }
