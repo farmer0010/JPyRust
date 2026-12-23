@@ -3,6 +3,7 @@ plugins {
     `maven-publish`
     signing
     id("me.champeau.gradle.japicmp") version "0.4.6"
+    id("org.cyclonedx.bom") version "3.6.1"
 }
 
 apply(from = rootProject.file("gradle/publishing.gradle.kts"))
@@ -131,4 +132,10 @@ tasks.register<me.champeau.gradle.japicmp.JapicmpTask>("apiCompat") {
     classExcludes.set(apiCompatExcludes("classes"))
     methodExcludes.set(apiCompatExcludes("methods"))
     fieldExcludes.set(apiCompatExcludes("fields"))
+}
+
+tasks.named<org.cyclonedx.gradle.CyclonedxDirectTask>("cyclonedxDirectBom") {
+    includeConfigs.set(listOf("runtimeClasspath"))
+    componentGroup.set("io.github.farmer0010")
+    componentName.set("jpyrust")
 }

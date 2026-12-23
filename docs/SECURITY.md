@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release receives security fixes.
+Only the latest minor release (3.5.x today) receives security fixes, as a patch release. Older versions get none; upgrade to the latest release.
 
 ## Reporting a vulnerability
 
@@ -11,6 +11,23 @@ Please do not open a public issue for security problems.
 Report privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**.
 
 Please include the affected version, platform (OS and architecture), and steps to reproduce.
+
+## What happens next
+
+JPyRust has one maintainer, so these are targets, not guarantees:
+
+| Step | Target |
+| --- | --- |
+| Reply that the report was received | within 7 days |
+| Confirm or decline the issue, with an assessment of its severity | within 14 days |
+| Patch release for a confirmed high or critical issue | within 30 days of confirmation |
+| Patch release for a confirmed low or moderate issue | with the next release, at most 90 days |
+
+The fix is published together with a GitHub security advisory (and a CVE where it qualifies), which credits the reporter unless they ask not to be named. Please keep the details private until then, or for 90 days after the report, whichever comes first.
+
+## Software bill of materials
+
+Every GitHub release after 3.5.1 carries two CycloneDX SBOMs: `jpyrust-<version>-java.cdx.json` for the Java API (it has no runtime dependencies) and `jpyrust-<version>-native.cdx.json` for the Rust crates compiled into the bundled native libraries. The Python packages a worker installs are pinned in [`requirements.txt`](../requirements.txt) and [`python-core/extras/`](../python-core/extras), checked weekly against OSV.
 
 ## Areas of particular interest
 
