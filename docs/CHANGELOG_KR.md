@@ -1,10 +1,10 @@
 # 변경 이력
 
-* **Unreleased**
-    * **문서:** Docker 이미지를 빌드할 때 `java -jar jpyrust.jar setup`을 실행해 컨테이너가 Python과 패키지를 내려받지 않고 시작하는 방법, debugpy로 워커에 Python 디버거를 붙이는 방법을 가이드에 추가했습니다. CLI 도움말에 `llm`, `embedding` extras와 `3.14t`를 추가했습니다.
+* **v3.5.0**
     * **기능:** `extras("embedding")`과 `embeddingModel(...)`로 `EMBED` 작업을 추가했습니다. 텍스트 JSON 배열을 길이 1로 정규화한 문장 임베딩(sentence-transformers 계열의 mean pooling)의 float32 `NDArray`로 바꿉니다. Spring AI 2.x에서 `jpyrust.embedding-model`을 설정하면 starter가 Spring AI `EmbeddingModel`인 `JPyRustEmbeddingModel`을 등록해, `VectorStore`가 로컬 모델로 색인하고 검색합니다. 다른 `EmbeddingModel`이 있으면 등록하지 않습니다.
     * **기능:** `TaskFailedException`이 Python 예외가 난 위치를 알려 줍니다. 메시지 끝에 바깥쪽부터 최대 5개 프레임이 붙습니다. 예: `ERROR ValueError: bad input (score_tasks.py:14 in score > features.py:30 in parse)`. 앞부분 `ERROR 예외타입: 메시지`는 그대로이므로, 메시지 전체를 비교하던 코드는 앞부분만 비교하도록 바꾸세요.
-    * **의존성:** 기본 의존성과 내장 extras의 `numpy`를 2.3.5에서 2.4.6으로 올렸습니다. 기본값인 Python 3.11을 지원하는 마지막 `numpy`입니다. `numpy` 2.5, scipy 1.18, scikit-learn 1.10은 3.12 이상이 필요해 기본 버전을 올릴 때까지 쓰지 않습니다.
+    * **의존성:** 기본 의존성과 내장 extras의 `numpy`를 2.3.5에서 2.4.6으로 올렸습니다. 기본값인 Python 3.11을 지원하는 마지막 `numpy`입니다. `numpy` 2.5, scipy 1.18, scikit-learn 1.10은 3.12 이상이 필요해 기본 버전을 올릴 때까지 쓰지 않습니다. `llm`·`embedding` extra의 huggingface_hub는 2.8.0, `vision` extra의 ultralytics는 8.4.250, `mlx` 백엔드의 mlx는 0.33.0으로 올렸습니다.
+    * **문서:** Docker 이미지를 빌드할 때 `java -jar jpyrust.jar setup`을 실행해 컨테이너가 Python과 패키지를 내려받지 않고 시작하는 방법, debugpy로 워커에 Python 디버거를 붙이는 방법을 가이드에 추가했습니다. CLI 도움말에 `llm`, `embedding` extras와 `3.14t`를 추가했습니다.
 
 * **v3.4.0**
     * **보안:** `llm` extra의 transformers를 4.57.1에서 5.27.1로 올렸습니다. 4.57.1에는 OSV 취약점이 13건(코드 실행 계열 여러 건, 대부분 5.x에서만 수정) 있었습니다. 요구 범위에 맞춰 tokenizers 0.23.3, huggingface_hub 2.7.0도 올렸고, `mlx` 백엔드는 transformers 5를 지원하는 mlx-lm 0.32.2로 올렸습니다.

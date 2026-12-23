@@ -144,8 +144,8 @@ From 2.0.0 the library is published to Maven Central:
 
 ```kotlin
 dependencies {
-    implementation("io.github.farmer0010:jpyrust:3.4.0")
-    // Spring Boot: implementation("io.github.farmer0010:jpyrust-spring-boot-starter:3.4.0")
+    implementation("io.github.farmer0010:jpyrust:3.5.0")
+    // Spring Boot: implementation("io.github.farmer0010:jpyrust-spring-boot-starter:3.5.0")
 }
 ```
 
@@ -313,7 +313,7 @@ new JPyRustBridge("detector")
 ```
 
 ```bash
-java -jar jpyrust-3.4.0.jar doctor                       # what this machine has and what to use
+java -jar jpyrust-3.5.0.jar doctor                       # what this machine has and what to use
 java -Djpyrust.torch=cpu -jar app.jar                    # override at start, no code change
 ```
 
@@ -348,7 +348,7 @@ A CUDA or MPS out-of-memory error throws `GpuOutOfMemoryException` and restarts 
 * **Python version:** `pythonVersion("3.13")` picks CPython 3.11 (default), 3.12, 3.13 or 3.14. Changing it rebuilds the instance's venv on the next `initialize()`. The bundled core requirements pin `numpy` 2.4.6, and the built-in extras pin torch 2.14 with current releases (`ultralytics` 8.4, `openai-whisper` 20250625, `pandas` 3), the same on every version. 2.x used `numpy` 1.26 and torch 2.2 on 3.11–3.12, see [Migrating to 3.0.0](docs/COMPATIBILITY.md#migrating-to-300).
 * If a built-in task reports `requires extras(...)`, add that extra with `extras(...)`.
 * **Offline / intranet:** `python(Path.of("/usr/bin/python3.11"))` builds the venv from an interpreter you already have (`python -m venv --system-site-packages`) instead of downloading one, on every OS. Packages already installed for that interpreter are reused, so pip only fetches what is missing. Point pip at an internal index with the standard `PIP_INDEX_URL` / `PIP_TRUSTED_HOST` environment variables or a `pip.conf`; the pip child process inherits them. The interpreter is chosen when the instance directory is first set up, so use a fresh directory to switch.
-* **Docker:** glibc-based images (e.g. `eclipse-temurin`) work as-is: the first `initialize()` downloads Python into the container. Bake it in at build time with `RUN java -jar jpyrust-3.4.0.jar setup ...` ([guide](docs/GUIDE.md#preparing-python-in-a-docker-image)), or install Python in the image and pass it with `python(...)`. Docker's default 64 MB `/dev/shm` caps the shared-memory buffers; larger payloads go through files automatically, or raise the limit with `--shm-size`.
+* **Docker:** glibc-based images (e.g. `eclipse-temurin`) work as-is: the first `initialize()` downloads Python into the container. Bake it in at build time with `RUN java -jar jpyrust-3.5.0.jar setup ...` ([guide](docs/GUIDE.md#preparing-python-in-a-docker-image)), or install Python in the image and pass it with `python(...)`. Docker's default 64 MB `/dev/shm` caps the shared-memory buffers; larger payloads go through files automatically, or raise the limit with `--shm-size`.
 * **Logging:** JPyRust logs through `System.Logger` (logger name `com.jpyrust`), which goes to `java.util.logging` by default or to SLF4J/Log4j when their `System.Logger` bridge is on the classpath. pip output is logged at `DEBUG`.
 </details>
 

@@ -39,7 +39,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.farmer0010.JPyRust:JPyRust:v3.4.0")
+    implementation("com.github.farmer0010.JPyRust:JPyRust:v3.5.0")
 }
 ```
 
@@ -164,7 +164,7 @@ The first `initialize()` downloads CPython and installs the requirements with pi
 ```dockerfile
 FROM eclipse-temurin:21-jre
 RUN useradd --create-home app
-ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/3.4.0/jpyrust-3.4.0.jar /opt/jpyrust.jar
+ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/3.5.0/jpyrust-3.5.0.jar /opt/jpyrust.jar
 USER app
 RUN java -jar /opt/jpyrust.jar setup --instance app --extras ml
 COPY --chown=app app.jar /app/app.jar
