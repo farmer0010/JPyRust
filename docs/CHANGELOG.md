@@ -1,7 +1,9 @@
 # Changelog
 
 * **Unreleased**
+    * **Fix:** The `embedding` extra pools the way the model's sentence-transformers config says (first token for `bge`, last token for `Qwen3-Embedding`) instead of always taking the mean. With the mean, `bge-small-en-v1.5` vectors had a cosine similarity of only 0.95 to sentence-transformers' vectors for the same text, and `Qwen3-Embedding-0.6B` 0.75; now all three tested models give the same vectors.
     * **Docs:** The README's "which one to pick" list says when ONNX Runtime for Java fits better: inference of an exportable model whose surrounding code is easy to write in Java.
+    * **Docs:** [`examples/rag`](../examples/rag) answers questions from its own notes with retrieval: the `embedding` extra fills a Spring AI `SimpleVectorStore` and the `llm` extra answers through `ChatClient` with a `QuestionAnswerAdvisor`, both models in the workers.
 
 * **v3.5.0**
     * **Feature:** `extras("embedding")` with `embeddingModel(...)` adds the task `EMBED`, which turns a JSON array of texts into a float32 `NDArray` of unit-length sentence embeddings (mean pooling, as sentence-transformers models use). With Spring AI 2.x and `jpyrust.embedding-model` set, the starter registers `JPyRustEmbeddingModel`, a Spring AI `EmbeddingModel`, so a `VectorStore` indexes and searches with a local model. It backs off when another `EmbeddingModel` is defined.
