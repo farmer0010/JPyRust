@@ -27,6 +27,7 @@ public class JPyRustProperties {
     private String whisperModel = "";
     private String llmModel = "";
     private String llmBackend = "transformers";
+    private String embeddingModel = "";
 
     public String getInstanceId() {
         return instanceId;
@@ -170,5 +171,13 @@ public class JPyRustProperties {
 
     public void setLlmBackend(String llmBackend) {
         this.llmBackend = llmBackend;
+    }
+
+    public String getEmbeddingModel() {
+        return embeddingModel;
+    }
+
+    public void setEmbeddingModel(String embeddingModel) {
+        this.embeddingModel = embeddingModel;
     }
 }

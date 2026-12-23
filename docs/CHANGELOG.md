@@ -1,6 +1,8 @@
 # Changelog
 
 * **Unreleased**
+    * **Docs:** The guide shows how to run `java -jar jpyrust.jar setup` while building a Docker image, so containers start without downloading Python or packages, and how to attach a Python debugger to a worker with debugpy. The CLI help lists the `llm` and `embedding` extras and `3.14t`.
+    * **Feature:** `extras("embedding")` with `embeddingModel(...)` adds the task `EMBED`, which turns a JSON array of texts into a float32 `NDArray` of unit-length sentence embeddings (mean pooling, as sentence-transformers models use). With Spring AI 2.x and `jpyrust.embedding-model` set, the starter registers `JPyRustEmbeddingModel`, a Spring AI `EmbeddingModel`, so a `VectorStore` indexes and searches with a local model. It backs off when another `EmbeddingModel` is defined.
     * **Feature:** `TaskFailedException` names where the Python exception was raised: its message ends with up to five frames, outermost first, such as `ERROR ValueError: bad input (score_tasks.py:14 in score > features.py:30 in parse)`. The `ERROR ExceptionType: message` start is unchanged, so code that compares whole messages needs to compare the start instead.
     * **Dependencies:** The core requirements and the built-in extras pin `numpy` 2.4.6 instead of 2.3.5. It is the last `numpy` release that supports Python 3.11, the default; `numpy` 2.5, scipy 1.18 and scikit-learn 1.10 require 3.12 and stay out until the default moves.
 

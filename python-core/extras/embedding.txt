@@ -1,0 +1,6 @@
+torch==2.14.1
+numpy==2.4.6
+transformers==5.27.1
+tokenizers==0.23.3
+huggingface_hub==2.8.0
+safetensors==0.8.0

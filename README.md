@@ -231,6 +231,7 @@ The built-in AI tasks are opt-in **extras**. The default install is only `numpy`
 | `audio` | `WHISPER` (`processAudio`) | `openai-whisper`, `torch` | |
 | `ml` | `NLP_TEXTBLOB` (`processNlp`), `REGRESSION` (`processRegression`) | `pandas`, `scikit-learn`, `textblob` | |
 | `llm` | `LLM` (`callStream`), a Hugging Face chat model set with `llmModel(...)` | `transformers`, `torch` | the model's own license |
+| `embedding` | `EMBED`, text embeddings from a Hugging Face model set with `embeddingModel(...)` ([details](docs/API.md#embedding-extra)) | `transformers`, `torch` | the model's own license |
 
 Calling a task without its extra fails with `Task YOLO requires extras("vision")`.
 
@@ -245,7 +246,7 @@ try (JPyRustBridge llm = new JPyRustBridge("chat").extras("llm").llmModel("Huggi
 }
 ```
 
-With Spring Boot 4 and Spring AI, setting `jpyrust.llm-model` also gives you a Spring AI `ChatModel`, so `ChatClient` works against the local model ([details](docs/API.md#spring-ai)).
+With Spring Boot 4 and Spring AI, setting `jpyrust.llm-model` also gives you a Spring AI `ChatModel`, so `ChatClient` works against the local model, and `jpyrust.embedding-model` an `EmbeddingModel` for a `VectorStore` ([details](docs/API.md#spring-ai)).
 
 ```java
 import com.jpyrust.JPyRustBridge;

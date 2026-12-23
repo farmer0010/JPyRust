@@ -37,6 +37,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `model(String path, float confidence)` | `yolov8n.pt`, 0.5 | YOLO model and threshold for the `vision` extra. |
 | `whisperModel(String path)` | none | Whisper model name or checkpoint for the `audio` extra. |
 | `llmModel(String nameOrPath)` | none | Hugging Face model id or local directory for the `llm` extra. Each worker loads it at startup, in float16 on a GPU and float32 on CPU. |
+| `embeddingModel(String nameOrPath)` | none | Hugging Face model id or local directory for the `embedding` extra. Each worker loads it at startup. |
 | `llmBackend(String backend)` | `transformers` | How the `llm` extra runs the model: `transformers` (PyTorch on CUDA, MPS or CPU) or `mlx` (Apple's mlx-lm, Apple Silicon only; `initialize()` throws elsewhere). See [MLX on Apple Silicon](#mlx-on-apple-silicon). |
 
 `initialize(String workDirectory)` uses a different directory than `~/.jpyrust/<id>`. The longer `initialize(workDir, modelPath, confidence[, memoryKey[, whisperModelPath]])` overloads remain for 1.x code; prefer `model(...)` and `whisperModel(...)`.
@@ -235,11 +236,11 @@ try (Stream<String> pieces = bridge.callStream("LLM",
 * Pieces arrive as the model produces them. Closing the stream stops generation at the next token, so a client that disconnects frees the GPU.
 * Each worker holds its own copy of the model and answers one request at a time; `workers(n)` or `devices(...)` serve requests in parallel at n times the memory. The task timeout applies to the time between pieces.
 * If the model is not set or fails to load, `LLM` throws `TaskFailedException` with the reason. Models download into the Hugging Face cache (`HF_HOME`) on first use, within the startup timeout.
-* It runs on `transformers` 4.57 with the extras' torch 2.14. Engines with continuous batching such as vLLM are not included.
+* It runs on `transformers` 5.27 with the extras' torch 2.14. Engines with continuous batching such as vLLM are not included.
 
 ### MLX on Apple Silicon
 
-`llmBackend("mlx")` (or `jpyrust.llm-backend: mlx`) runs the same model with [mlx-lm](https://github.com/ml-explore/mlx-lm) 0.29 instead of PyTorch's MPS backend. The `LLM` task, its input and its streaming behave the same, and closing the stream still stops generation. mlx-lm is installed only when this backend is chosen.
+`llmBackend("mlx")` (or `jpyrust.llm-backend: mlx`) runs the same model with [mlx-lm](https://github.com/ml-explore/mlx-lm) 0.32 instead of PyTorch's MPS backend. The `LLM` task, its input and its streaming behave the same, and closing the stream still stops generation. mlx-lm is installed only when this backend is chosen.
 
 Measured on an Apple M5 with the same Hugging Face weights, 256 new tokens, greedy:
 
@@ -251,6 +252,20 @@ Measured on an Apple M5 with the same Hugging Face weights, 256 new tokens, gree
 | Qwen2.5-1.5B-Instruct | mlx | 135 ms | 40 tokens/s |
 
 MLX generates 1.3–2× faster, but the first token of the larger model comes later, so `transformers` stays the default. mlx-lm also loads the quantized models published under [mlx-community](https://huggingface.co/mlx-community) (for example `mlx-community/Qwen2.5-1.5B-Instruct-4bit`), which use less memory.
+
+## Embedding extra
+
+`extras("embedding")` with `embeddingModel("sentence-transformers/all-MiniLM-L6-v2")` (or another Hugging Face encoder) adds the task `EMBED`. It takes a JSON array of texts, or one plain text, and returns a float32 `NDArray` with one row per text.
+
+```java
+NDArray vectors = NDArray.fromNpy(bridge.call("EMBED",
+        "[\"A cat sits on the mat.\", \"Stock prices fell.\"]".getBytes(StandardCharsets.UTF_8), ""));
+vectors.shape();   // [2, 384]
+```
+
+* Each vector is the mean of the model's last hidden states over the text's tokens, scaled to length 1, so a dot product is the cosine similarity. That is the pooling of sentence-transformers models such as `all-MiniLM-L6-v2`; models trained for CLS pooling or with an instruction prefix (`query: `) need it done in a task of your own.
+* Texts longer than the model's limit are truncated. All texts of one call go to the model as one padded batch.
+* If the model is not set or fails to load, `EMBED` throws `TaskFailedException` with the reason.
 
 ## Python side
 
@@ -390,6 +405,7 @@ jpyrust:
 | `jpyrust.whisper-model` | none | `whisperModel(...)` |
 | `jpyrust.llm-model` | none | `llmModel(...)` |
 | `jpyrust.llm-backend` | `transformers` | `llmBackend(...)` |
+| `jpyrust.embedding-model` | none | `embeddingModel(...)` |
 
 Inject `JPyRustTemplate` for `call(...)` and `callAsync(...)`. With Micrometer on the classpath every call records the timer `jpyrust.calls` (tags `task`, `outcome`), and with Actuator `/actuator/health` gets a `jpyRust` component that sends `STATUS` to a worker.
 
@@ -432,3 +448,11 @@ class Chat {
 * System, user and assistant messages go to the model's chat template in order. Of the `ChatOptions`, `maxTokens` (default 256) and `temperature` (default 0, greedy) are used; tool calls and media are not supported.
 * Calls go through `JPyRustTemplate`, so they record `jpyrust.calls` and are traced like any other task. To set other defaults, define `new JPyRustChatModel(template, ChatOptions.builder()...build())` as a bean.
 * [`examples/llm-chat`](../examples/llm-chat) serves the same model both ways: `GET /ask?q=...` through `ChatClient` and `POST /chat` on the task directly.
+
+With `jpyrust.embedding-model` set, the starter also adds an `EmbeddingModel` over the [embedding extra](#embedding-extra), so a Spring AI `VectorStore` can index and search documents with a local model. It backs off when the application has another `EmbeddingModel`.
+
+```yaml
+jpyrust:
+  extras: embedding
+  embedding-model: sentence-transformers/all-MiniLM-L6-v2
+```

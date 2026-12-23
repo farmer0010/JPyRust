@@ -36,6 +36,7 @@ public class JPyRustAutoConfiguration {
                 .whisperModel(properties.getWhisperModel())
                 .llmModel(properties.getLlmModel())
                 .llmBackend(properties.getLlmBackend())
+                .embeddingModel(properties.getEmbeddingModel())
                 .extras(properties.getExtras().toArray(String[]::new));
         bridge.torch(properties.getTorch());
         if (!properties.getDevices().isEmpty()) {
@@ -124,6 +125,18 @@ public class JPyRustAutoConfiguration {
         @ConditionalOnMissingBean(type = "org.springframework.ai.chat.model.ChatModel")
         com.jpyrust.spring.ai.JPyRustChatModel jpyRustChatModel(JPyRustTemplate template) {
             return new com.jpyrust.spring.ai.JPyRustChatModel(template);
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.springframework.ai.embedding.EmbeddingModel")
+    @ConditionalOnProperty(prefix = "jpyrust", name = "embedding-model")
+    static class SpringAiEmbeddingConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean(type = "org.springframework.ai.embedding.EmbeddingModel")
+        com.jpyrust.spring.ai.JPyRustEmbeddingModel jpyRustEmbeddingModel(JPyRustTemplate template) {
+            return new com.jpyrust.spring.ai.JPyRustEmbeddingModel(template);
         }
     }
 }
