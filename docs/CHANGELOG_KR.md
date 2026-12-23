@@ -1,6 +1,7 @@
 # 변경 이력
 
 * **Unreleased**
+    * **수정:** `vision` extra의 torchvision을 0.29.2에서 0.29.1로 고정합니다. 0.29.2는 PyTorch의 cu126·cu130 인덱스에 없습니다. 3.4.0부터 torch와 torchvision을 PyTorch 인덱스에서만 설치하므로, `torch("cu126")`·`torch("cu130")`, 그리고 CUDA 13.2보다 오래된 NVIDIA 드라이버에서의 `torch("auto")`로 `vision` extra 설치가 실패했습니다. torch와 함께 쓰는 패키지의 고정 버전이 torch가 있는 모든 PyTorch 인덱스에 있는지 매주 CI에서 확인합니다.
     * **기능:** `TaskFailedException`이 Python 예외가 난 위치를 알려 줍니다. 메시지 끝에 바깥쪽부터 최대 5개 프레임이 붙습니다. 예: `ERROR ValueError: bad input (score_tasks.py:14 in score > features.py:30 in parse)`. 앞부분 `ERROR 예외타입: 메시지`는 그대로이므로, 메시지 전체를 비교하던 코드는 앞부분만 비교하도록 바꾸세요.
     * **의존성:** 기본 의존성과 내장 extras의 `numpy`를 2.3.5에서 2.4.6으로 올렸습니다. 기본값인 Python 3.11을 지원하는 마지막 `numpy`입니다. `numpy` 2.5, scipy 1.18, scikit-learn 1.10은 3.12 이상이 필요해 기본 버전을 올릴 때까지 쓰지 않습니다.
 

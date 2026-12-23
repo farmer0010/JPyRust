@@ -1,6 +1,7 @@
 # Changelog
 
 * **Unreleased**
+    * **Fix:** The `vision` extra pins torchvision 0.29.1 instead of 0.29.2, which the cu126 and cu130 PyTorch indexes do not carry. Since 3.4.0 installs torch and torchvision from the PyTorch index alone, `torch("cu126")`, `torch("cu130")` and `torch("auto")` with an NVIDIA driver older than CUDA 13.2 failed to install the `vision` extra. A weekly CI check now verifies that every torch companion pin is on each PyTorch index that has the torch pin.
     * **Feature:** `TaskFailedException` names where the Python exception was raised: its message ends with up to five frames, outermost first, such as `ERROR ValueError: bad input (score_tasks.py:14 in score > features.py:30 in parse)`. The `ERROR ExceptionType: message` start is unchanged, so code that compares whole messages needs to compare the start instead.
     * **Dependencies:** The core requirements and the built-in extras pin `numpy` 2.4.6 instead of 2.3.5. It is the last `numpy` release that supports Python 3.11, the default; `numpy` 2.5, scipy 1.18 and scikit-learn 1.10 require 3.12 and stay out until the default moves.
 

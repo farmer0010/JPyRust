@@ -35,3 +35,5 @@ updates:
         versions: [">=1.10"]
       - dependency-name: tokenizers
         versions: [">=0.24"]
+      - dependency-name: torchvision
+        versions: ["0.29.2"]
