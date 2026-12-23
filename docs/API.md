@@ -450,7 +450,7 @@ class Chat {
 * Calls go through `JPyRustTemplate`, so they record `jpyrust.calls` and are traced like any other task. To set other defaults, define `new JPyRustChatModel(template, ChatOptions.builder()...build())` as a bean.
 * [`examples/llm-chat`](../examples/llm-chat) serves the same model both ways: `GET /ask?q=...` through `ChatClient` and `POST /chat` on the task directly.
 
-With `jpyrust.embedding-model` set, the starter also adds an `EmbeddingModel` over the [embedding extra](#embedding-extra), so a Spring AI `VectorStore` can index and search documents with a local model. It backs off when the application has another `EmbeddingModel`.
+With `jpyrust.embedding-model` set, the starter also adds an `EmbeddingModel` over the [embedding extra](#embedding-extra), so a Spring AI `VectorStore` can index and search documents with a local model. It backs off when the application has another `EmbeddingModel`. [`examples/rag`](../examples/rag) answers questions from its own notes with both models.
 
 ```yaml
 jpyrust:
