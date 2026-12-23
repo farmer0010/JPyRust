@@ -80,13 +80,14 @@ final class PythonProvisioner {
     private final List<String> extras;
     private final String llmModel;
     private final String llmBackend;
+    private final String embeddingModel;
     private final int threads;
     private final BiConsumer<String, String> logger;
     private String resolvedTorch = TorchBuilds.DEFAULT;
     private Path pythonExe;
 
     PythonProvisioner(Path requirementsFile, Path pythonInterpreter, String pythonVersion, String torchBuild,
-            List<Path> moduleDirs, List<String> extras, String llmModel, String llmBackend, int threads,
+            List<Path> moduleDirs, List<String> extras, String llmModel, String llmBackend, String embeddingModel, int threads,
             BiConsumer<String, String> logger) {
         this.requirementsFile = requirementsFile;
         this.pythonInterpreter = pythonInterpreter;
@@ -96,6 +97,7 @@ final class PythonProvisioner {
         this.extras = List.copyOf(extras);
         this.llmModel = llmModel;
         this.llmBackend = llmBackend;
+        this.embeddingModel = embeddingModel;
         this.threads = threads;
         this.logger = logger;
     }
@@ -180,6 +182,8 @@ final class PythonProvisioner {
         }
         json.append("], \"llm_model\": \"").append(llmModel.replace("\\", "\\\\").replace("\"", "\\\""))
                 .append("\", \"llm_backend\": \"").append(llmBackend)
+                .append("\", \"embedding_model\": \"")
+                .append(embeddingModel.replace("\\", "\\\\").replace("\"", "\\\""))
                 .append("\", \"threads\": ").append(threads).append("}\n");
         Files.writeString(configFile, json.toString());
     }

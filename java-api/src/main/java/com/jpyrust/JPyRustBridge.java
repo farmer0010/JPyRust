@@ -36,7 +36,7 @@ import java.util.stream.StreamSupport;
 public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
     private static final String DEFAULT_PYTHON_VERSION = "3.11";
-    private static final List<String> AVAILABLE_EXTRAS = List.of("vision", "audio", "ml", "llm");
+    private static final List<String> AVAILABLE_EXTRAS = List.of("vision", "audio", "ml", "llm", "embedding");
     private static final System.Logger LOGGER = System.getLogger("com.jpyrust");
     static final Cleaner CLEANER = Cleaner.create();
 
@@ -66,6 +66,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     private String whisperModelPath = "";
     private String llmModel = "";
     private String llmBackend = "transformers";
+    private String embeddingModel = "";
     private Duration startupTimeout = Duration.ofSeconds(600);
     private Duration taskTimeout = Duration.ofSeconds(300);
     private int workerCount = 1;
@@ -138,6 +139,12 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     public synchronized JPyRustBridge llmModel(String nameOrPath) {
         requireNotInitialized("llmModel");
         this.llmModel = nameOrPath;
+        return this;
+    }
+
+    public synchronized JPyRustBridge embeddingModel(String nameOrPath) {
+        requireNotInitialized("embeddingModel");
+        this.embeddingModel = nameOrPath;
         return this;
     }
 
@@ -287,7 +294,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
                 throw new IllegalStateException("llmBackend(\"mlx\") needs Apple Silicon (macOS on arm64)");
             }
             PythonProvisioner provisioner = new PythonProvisioner(requirementsFile, pythonInterpreter, pythonVersion,
-                    torchBuild, moduleDirs, extras, llmModel, llmBackend, threadCount, this::log);
+                    torchBuild, moduleDirs, extras, llmModel, llmBackend, embeddingModel, threadCount, this::log);
             provisioner.setupEmbeddedPython(workPath);
             resolvedTorch = provisioner.resolvedTorch();
             pythonExe = provisioner.pythonExe();

@@ -87,6 +87,7 @@ EXTRA_TASKS = {
     "NLP_TEXTBLOB": "ml",
     "REGRESSION": "ml",
     "LLM": "llm",
+    "EMBED": "embedding",
 }
 
 def initialize_models():
@@ -105,6 +106,7 @@ def load_user_modules():
         "device": DEVICE,
         "llm_model": worker_config.get("llm_model", ""),
         "llm_backend": worker_config.get("llm_backend", "transformers"),
+        "embedding_model": worker_config.get("embedding_model", ""),
     })
     global LANE_THREADS
     LANE_THREADS = int(worker_config.get("threads", 1))

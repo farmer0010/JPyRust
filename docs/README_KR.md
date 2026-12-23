@@ -230,6 +230,7 @@ try (Stream<String> tokens = bridge.callStream("TOKENS", "Once upon a time")) {
 | `audio` | `WHISPER` (`processAudio`) | `openai-whisper`, `torch` | |
 | `ml` | `NLP_TEXTBLOB` (`processNlp`), `REGRESSION` (`processRegression`) | `pandas`, `scikit-learn`, `textblob` | |
 | `llm` | `LLM` (`callStream`), `llmModel(...)`로 정한 Hugging Face 채팅 모델 | `transformers`, `torch` | 모델 자체의 라이선스 |
+| `embedding` | `EMBED`, `embeddingModel(...)`로 정한 Hugging Face 모델의 텍스트 임베딩([자세히](API.md#embedding-extra)) | `transformers`, `torch` | 모델 자체의 라이선스 |
 
 extra를 켜지 않고 해당 작업을 부르면 `Task YOLO requires extras("vision")` 오류가 납니다.
 
@@ -244,7 +245,7 @@ try (JPyRustBridge llm = new JPyRustBridge("chat").extras("llm").llmModel("Huggi
 }
 ```
 
-Spring Boot 4와 Spring AI를 쓰면 `jpyrust.llm-model`만 설정해도 Spring AI `ChatModel`이 생겨, `ChatClient`로 로컬 모델을 그대로 쓸 수 있습니다([자세히](API.md#spring-ai)).
+Spring Boot 4와 Spring AI를 쓰면 `jpyrust.llm-model`만 설정해도 Spring AI `ChatModel`이 생겨, `ChatClient`로 로컬 모델을 그대로 쓸 수 있습니다. `jpyrust.embedding-model`을 설정하면 `VectorStore`에 쓸 `EmbeddingModel`도 생깁니다([자세히](API.md#spring-ai)).
 
 ```java
 import com.jpyrust.JPyRustBridge;

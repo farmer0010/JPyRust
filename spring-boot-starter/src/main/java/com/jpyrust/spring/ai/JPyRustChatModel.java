@@ -100,7 +100,7 @@ public class JPyRustChatModel implements ChatModel {
         return json.append('}').toString();
     }
 
-    private static String quote(String text) {
+    static String quote(String text) {
         StringBuilder out = new StringBuilder(text.length() + 2).append('"');
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);

@@ -674,3 +674,114 @@ def test_out_of_memory_named_class_without_torch_is_not_marked(worker, monkeypat
     monkeypatch.delitem(sys.modules, "torch", raising=False)
     error = type("OutOfMemoryError", (RuntimeError,), {})("CUDA out of memory.")
     assert worker.error_line(error) == "ERROR OutOfMemoryError: CUDA out of memory."
+
+
+FAKE_EMBEDDING = '''import sys, types
+import numpy
+torch = types.ModuleType("torch")
+torch.cuda = types.SimpleNamespace(is_available=lambda: False)
+torch.backends = types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: False))
+class NoGrad:
+    def __enter__(self):
+        pass
+    def __exit__(self, *exc):
+        pass
+torch.no_grad = NoGrad
+sys.modules["torch"] = torch
+class Tensor:
+    def __init__(self, array):
+        self.array = array
+    def float(self):
+        return self
+    def cpu(self):
+        return self
+    def numpy(self):
+        return self.array
+class Batch(dict):
+    def to(self, device):
+        return self
+class Tokenizer:
+    @classmethod
+    def from_pretrained(cls, name):
+        if name == "missing":
+            raise OSError("no such model")
+        return cls()
+    def __call__(self, texts, padding, truncation, return_tensors):
+        width = max(len(t.split()) for t in texts)
+        return Batch(attention_mask=Tensor(numpy.array([[1] * len(t.split()) + [0] * (width - len(t.split())) for t in texts])))
+class Model:
+    device = "cpu"
+    config = types.SimpleNamespace(hidden_size=2)
+    @classmethod
+    def from_pretrained(cls, name):
+        return cls()
+    def to(self, device):
+        return self
+    def eval(self):
+        return self
+    def __call__(self, attention_mask):
+        mask = attention_mask.array[..., None]
+        return types.SimpleNamespace(last_hidden_state=Tensor(numpy.where(mask == 1, [3.0, 4.0], [100.0, -100.0])))
+fake = types.ModuleType("transformers")
+fake.AutoTokenizer, fake.AutoModel = Tokenizer, Model
+sys.modules["transformers"] = fake
+'''
+
+
+def start_embedding_daemon(work_dir, embedding_model):
+    with open(os.path.join(work_dir, "worker.json"), "w", encoding="utf-8") as f:
+        json.dump({"extras": ["embedding"], "module_dirs": [], "embedding_model": embedding_model}, f)
+    script = (
+        FAKE_EMBEDDING
+        + "import runpy, sys\n"
+        + f"sys.argv = [{WORKER_PATH!r}, '--daemon', '--work-dir', {str(work_dir)!r}]\n"
+        + f"runpy.run_path({WORKER_PATH!r}, run_name='__main__')\n"
+    )
+    return subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+
+
+def load_npy(work_dir, request_id):
+    import io
+
+    import numpy
+
+    return numpy.load(io.BytesIO(read_output_file(work_dir, request_id)))
+
+
+def test_embedding_extra_returns_unit_vectors_pooled_over_real_tokens(tmp_path):
+    import numpy
+
+    proc = start_embedding_daemon(tmp_path, "tiny")
+    try:
+        assert read_line(proc) == "READY"
+        assert execute(proc, tmp_path, "EMBED", "e1", json.dumps(["a b c", "d"]).encode()).startswith("DONE ")
+        vectors = load_npy(tmp_path, "e1")
+        assert vectors.dtype == numpy.float32 and vectors.shape == (2, 2)
+        assert numpy.allclose(vectors, [[0.6, 0.8], [0.6, 0.8]])
+
+        assert execute(proc, tmp_path, "EMBED", "e2", b"plain text").startswith("DONE ")
+        assert load_npy(tmp_path, "e2").shape == (1, 2)
+
+        assert execute(proc, tmp_path, "EMBED", "e3", b"[]").startswith("DONE ")
+        assert load_npy(tmp_path, "e3").shape == (0, 2)
+        stop(proc)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+@pytest.mark.parametrize("embedding_model, reason", [
+    ("", "no model set; configure embeddingModel(...) or jpyrust.embedding-model"),
+    ("missing", "missing failed to load: OSError: no such model"),
+])
+def test_embedding_extra_reports_why_the_model_is_unavailable(tmp_path, embedding_model, reason):
+    proc = start_embedding_daemon(tmp_path, embedding_model)
+    try:
+        assert read_line(proc) == "READY"
+        assert (execute(proc, tmp_path, "EMBED", "e1", b'["x"]')
+                == f"ERROR RuntimeError: Embedding model not available: {reason}")
+        stop(proc)
+    finally:
+        if proc.poll() is None:
+            proc.kill()

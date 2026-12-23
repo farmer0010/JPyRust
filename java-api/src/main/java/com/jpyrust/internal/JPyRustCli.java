@@ -30,7 +30,7 @@ public final class JPyRustCli {
             "  --python-version <v>   3.11, 3.12, 3.13, 3.14 or 3.14t",
             "  --python <path>        Build the venv from this interpreter instead",
             "  --torch <build>        default, auto, cpu, cu118, cu121, ...",
-            "  --extras <a,b>         vision, audio, ml, llm",
+            "  --extras <a,b>         vision, audio, ml, llm, embedding",
             "  --requirements <file>  pip requirements",
             "  --module-dir <dir>     Task modules to import (repeatable)",
             "",
