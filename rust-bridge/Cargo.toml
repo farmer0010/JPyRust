@@ -11,7 +11,7 @@ crate-type = ["cdylib"]
 jni = "0.22.4"
 shared_memory = "0.12"
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]

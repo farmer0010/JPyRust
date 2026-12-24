@@ -1,5 +1,6 @@
 import importlib.util
 import glob
+import io
 import json
 import os
 import re
@@ -77,6 +78,59 @@ def test_shared_memory_round_trip_through_daemon(tmp_path, module_dir):
         if proc.poll() is None:
             proc.kill()
         shm_in.close(); shm_in.unlink(); shm_out.close(); shm_out.unlink()
+
+
+REF_TASKS = """
+from jpyrust import task
+
+KEPT = []
+
+
+@task("KEEP")
+def keep(data, args):
+    KEPT.append(data)
+    return data
+
+
+@task("READ_ONLY")
+def read_only(data, args):
+    return {"writeable": bool(data.flags.writeable)}
+"""
+
+
+def test_ref_input_is_read_only_and_kept_views_are_reported(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    from multiprocessing import shared_memory
+    modules = tmp_path / "ref_tasks"
+    modules.mkdir()
+    (modules / "ref_tasks.py").write_text(REF_TASKS)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    stream = io.BytesIO()
+    numpy.save(stream, numpy.arange(4, dtype=numpy.float32))
+    payload = stream.getvalue()
+    shm_in = shared_memory.SharedMemory(create=True, size=4096)
+    shm_out = shared_memory.SharedMemory(create=True, size=4096)
+    proc = start_daemon(work_dir, modules)
+    try:
+        assert proc.stdout.readline().strip() == "READY"
+        shm_in.buf[:len(payload)] = payload
+        proc.stdin.write(f"@0 EXECUTE READ_ONLY r1 REF {shm_in.name} {len(payload)} {shm_out.name} 4096\n")
+        proc.stdin.flush()
+        reply = proc.stdout.readline().split()
+        assert reply[:2] == ["@0", "DONE"] and len(reply) == 3
+        assert json.loads(bytes(shm_out.buf[:int(reply[2])])) == {"writeable": False}
+
+        proc.stdin.write(f"@0 EXECUTE KEEP r2 REF {shm_in.name} {len(payload)} {shm_out.name} 4096\n")
+        proc.stdin.flush()
+        reply = proc.stdout.readline().split()
+        assert reply[1] == "DONE" and reply[-1] == "VIEWED"
+        assert numpy.load(io.BytesIO(bytes(shm_out.buf[:int(reply[2])]))).tolist() == [0, 1, 2, 3]
+    finally:
+        stop(proc)
+        for shm in (shm_in, shm_out):
+            shm.close()
+            shm.unlink()
 
 
 def test_daemon_status_round_trip(tmp_path):

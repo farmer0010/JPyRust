@@ -9,9 +9,9 @@ use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::collections::HashMap;
 use std::process::{Command, Child, Stdio, ChildStdin};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak as WeakArc};
 use std::time::{Duration, Instant};
 
 const INITIAL_SHM_SIZE: usize = 1024 * 1024;
@@ -206,6 +206,77 @@ struct SharedBuffer {
     capacity: usize,
 }
 
+/// Shared memory that outlives the call that filled it. Java owns it through ArrayRef, not the worker, so any worker
+/// can read it and it survives a worker crash or restart.
+struct RefBuffer {
+    buffer: Option<SharedBuffer>,
+    length: usize,
+    // A task still holds a view of this memory, so its contents must never be replaced.
+    viewed: AtomicBool,
+    spares: WeakArc<Spares>,
+}
+
+impl RefBuffer {
+    fn create(spares: &Arc<Spares>, name: String, data: &dyn Input) -> Result<RefBuffer, Failure> {
+        let length = data.size();
+        let mut buffer = match spares.take(length) {
+            Some(buffer) => buffer,
+            None => {
+                let capacity = length.max(INITIAL_SHM_SIZE).next_power_of_two();
+                if capacity > INITIAL_SHM_SIZE && capacity > shm_budget() {
+                    return Err(format!("No room for a {} byte array in shared memory (limit {} bytes)", length, shm_budget()).into());
+                }
+                let shm = create_shmem_permissive(&name, capacity)?;
+                SharedBuffer { name, shm, capacity }
+            }
+        };
+        data.copy_to(unsafe { &mut buffer.shm.as_slice_mut()[..length] })?;
+        Ok(RefBuffer::adopt(spares, buffer, length))
+    }
+
+    fn adopt(spares: &Arc<Spares>, buffer: SharedBuffer, length: usize) -> RefBuffer {
+        RefBuffer { buffer: Some(buffer), length, viewed: AtomicBool::new(false), spares: Arc::downgrade(spares) }
+    }
+
+    fn shared(&self) -> &SharedBuffer {
+        self.buffer.as_ref().expect("the buffer is taken only on drop")
+    }
+
+    fn bytes(&self) -> &[u8] {
+        unsafe { &self.shared().shm.as_slice()[..self.length] }
+    }
+}
+
+impl Drop for RefBuffer {
+    fn drop(&mut self) {
+        if let (Some(buffer), false, Some(spares)) = (self.buffer.take(), *self.viewed.get_mut(), self.spares.upgrade()) {
+            spares.put(buffer);
+        }
+    }
+}
+
+/// Buffers of closed references, kept for the next output: new shared memory costs a zeroed page per 4 KB.
+#[derive(Default)]
+struct Spares(Mutex<Vec<SharedBuffer>>);
+
+impl Spares {
+    const MAX_BUFFERS: usize = 4;
+
+    fn take(&self, needed: usize) -> Option<SharedBuffer> {
+        let mut buffers = lock(&self.0);
+        let best = (0..buffers.len()).filter(|&i| buffers[i].capacity >= needed).min_by_key(|&i| buffers[i].capacity)?;
+        Some(buffers.swap_remove(best))
+    }
+
+    fn put(&self, buffer: SharedBuffer) {
+        let mut buffers = lock(&self.0);
+        buffers.push(buffer);
+        if buffers.len() > Self::MAX_BUFFERS {
+            buffers.remove(0);
+        }
+    }
+}
+
 struct OpenStream {
     task_type: String,
     request_id: String,
@@ -225,6 +296,7 @@ struct Session {
 }
 
 struct BridgeState {
+    spares: Arc<Spares>,
     session: Mutex<Session>,
     group: Arc<DaemonGroup>,
     lane: u32,
@@ -651,13 +723,67 @@ impl BridgeState {
         Ok(ShmOutput::InShm(length))
     }
 
-    fn prepare_shm(&self, session: &mut Session, metadata: &str, data: &dyn Input) -> Result<(String, usize), ShmFailure> {
-        self.reserve(session, true, data.size().max(1))?;
+    /// Runs a task on an input that is already in shared memory and keeps its output there: the output buffer is
+    /// detached from the session, and the next call gets a new one.
+    fn execute_ref(
+        &self,
+        task_type: &str,
+        request_id: &str,
+        metadata: &str,
+        input: &RefBuffer,
+    ) -> Result<RefBuffer, Failure> {
+        check_command_fields(task_type, request_id, metadata)?;
+        let mut session = self.lock_session();
+        if session.stream.is_some() {
+            return Err("A stream is open on this worker; close it before calling another task".into());
+        }
+        if session.output.is_none() {
+            session.output = self.spares.take(session.wanted_output.max(INITIAL_SHM_SIZE));
+        }
+        self.reserve_output(&mut session).map_err(ShmFailure::into_failure)?;
+        let (output_name, capacity) = {
+            let output = session.output.as_ref().unwrap();
+            (output.name.clone(), output.capacity)
+        };
+        let command = format!("REF {} {} {} {} {}", input.shared().name, input.length, output_name, capacity, metadata);
+        let response = self.send(&mut session, task_type, request_id, &command);
+        // After an error the traceback may still hold the array, so treat it as viewed.
+        if !matches!(&response, Ok(line) if !line.ends_with(" VIEWED")) {
+            input.viewed.store(true, Ordering::Relaxed);
+        }
+        let response = response.map_err(DaemonError::into_failure)?;
+        let (length, via_file) = parse_done(&response)
+            .ok_or_else(|| Failure::from(format!("Malformed response from Python daemon: {}", response)))?;
+        if via_file {
+            if length <= MAX_SHM_SIZE {
+                session.wanted_output = length;
+            }
+            let output_file = format!("{}/output_{}.dat", self.work_dir, request_id);
+            let bytes = read_data_file(&output_file)
+                .map_err(|e| Failure::from(format!("Failed to read output file {}: {}", output_file, e)));
+            let _ = std::fs::remove_file(&output_file);
+            session.generation += 1;
+            let name = format!("{}_r{}", self.session_key, session.generation);
+            return RefBuffer::create(&self.spares, name, &bytes?);
+        }
+        if length > capacity {
+            return Err(format!("Output size {} bytes exceeds shared memory capacity {} bytes", length, capacity).into());
+        }
+        Ok(RefBuffer::adopt(&self.spares, session.output.take().unwrap(), length))
+    }
+
+    fn reserve_output(&self, session: &mut Session) -> Result<(), ShmFailure> {
         let wanted = session.wanted_output.max(INITIAL_SHM_SIZE);
         if let Err(ShmFailure::TooLarge) = self.reserve(session, false, wanted) {
             session.wanted_output = 0;
             self.reserve(session, false, INITIAL_SHM_SIZE)?;
         }
+        Ok(())
+    }
+
+    fn prepare_shm(&self, session: &mut Session, metadata: &str, data: &dyn Input) -> Result<(String, usize), ShmFailure> {
+        self.reserve(session, true, data.size().max(1))?;
+        self.reserve_output(session)?;
 
         let input = session.input.as_mut().unwrap();
         data.copy_to(unsafe { &mut input.shm.as_slice_mut()[..data.size()] })
@@ -709,6 +835,17 @@ enum ShmFailure {
     Unavailable(String),
     Daemon(DaemonError),
     Other(String),
+}
+
+impl ShmFailure {
+    fn into_failure(self) -> Failure {
+        match self {
+            ShmFailure::TooLarge => "Not enough shared memory for the task output".into(),
+            ShmFailure::Unavailable(reason) => format!("Shared memory unavailable: {}", reason).into(),
+            ShmFailure::Daemon(e) => e.into_failure(),
+            ShmFailure::Other(message) => message.into(),
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -852,6 +989,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
         let lane = group.next_lane.fetch_add(1, Ordering::SeqCst);
 
         let state = Box::new(BridgeState {
+            spares: Arc::default(),
             session: Mutex::new(Session::default()),
             group,
             lane,
@@ -867,6 +1005,9 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
             task_timeout: millis(task_timeout_ms),
             device: device_str,
         });
+
+        #[cfg(unix)]
+        shm_registry::clean_dead();
 
         if let Err(e) = state.start_daemon() {
             return Err(Failure { class: e.class, message: format!("Daemon start failed: {}", e.message) });
@@ -954,6 +1095,88 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_streamCancel<'local>(
     })
 }
 
+fn ref_buffer<'a>(ptr: jlong) -> Result<&'a RefBuffer, Failure> {
+    if ptr == 0 {
+        return Err("The array reference is closed".into());
+    }
+    // ArrayRef keeps the pointer valid: it frees the buffer only after the last call using it has returned.
+    Ok(unsafe { &*(ptr as *const RefBuffer) })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_jpyrust_JPyRustBridge_refCreate<'local>(
+    mut env: EnvUnowned<'local>,
+    obj: JObject<'local>,
+    name: JString<'local>,
+    data: JByteArray<'local>,
+) -> jlong {
+    run_jni(&mut env, 0, |env| {
+        let state = get_state(env, &obj)?;
+        let name = get_rust_string(env, &name)?;
+        let env = RefCell::new(env);
+        let data = JavaBytes::new(&env, &data)?;
+        Ok(Box::into_raw(Box::new(RefBuffer::create(&state.spares, name, &data)?)) as jlong)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_jpyrust_JPyRustBridge_refExecute<'local>(
+    mut env: EnvUnowned<'local>,
+    obj: JObject<'local>,
+    task_type: JString<'local>,
+    request_id: JString<'local>,
+    metadata: JString<'local>,
+    input: jlong,
+) -> jlong {
+    run_jni(&mut env, 0, |env| {
+        let state = get_state(env, &obj)?;
+        let task_type = get_rust_string(env, &task_type)?;
+        let request_id = get_rust_string(env, &request_id)?;
+        let metadata = get_rust_string(env, &metadata)?;
+        let output = state.execute_ref(&task_type, &request_id, &metadata, ref_buffer(input)?)?;
+        Ok(Box::into_raw(Box::new(output)) as jlong)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_jpyrust_JPyRustBridge_refLength<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: jni::objects::JClass<'local>,
+    ptr: jlong,
+) -> jlong {
+    run_jni(&mut env, 0, |_env| Ok(ref_buffer(ptr)?.length as jlong))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_jpyrust_JPyRustBridge_refRead<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: jni::objects::JClass<'local>,
+    ptr: jlong,
+    offset: jlong,
+    length: jni::sys::jint,
+) -> jbyteArray {
+    run_jni(&mut env, std::ptr::null_mut(), |env| {
+        let bytes = ref_buffer(ptr)?.bytes();
+        let range = usize::try_from(offset)
+            .ok()
+            .zip(usize::try_from(length).ok())
+            .and_then(|(start, length)| bytes.get(start..start.checked_add(length)?))
+            .ok_or_else(|| Failure::from(format!("Range {}+{} is outside the {} byte array", offset, length, bytes.len())))?;
+        Ok(env.byte_array_from_slice(range).map_err(jerr)?.into_raw())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_jpyrust_JPyRustBridge_refFree<'local>(
+    _env: EnvUnowned<'local>,
+    _class: jni::objects::JClass<'local>,
+    ptr: jlong,
+) {
+    if ptr != 0 {
+        drop(unsafe { Box::from_raw(ptr as *mut RefBuffer) });
+    }
+}
+
 /// Task input, copied once from where it lives into shared memory or a file.
 trait Input {
     fn size(&self) -> usize;
@@ -974,6 +1197,16 @@ impl Input for [u8] {
     fn copy_to(&self, dst: &mut [u8]) -> Result<(), Failure> {
         dst.copy_from_slice(self);
         Ok(())
+    }
+}
+
+impl Input for Vec<u8> {
+    fn size(&self) -> usize {
+        self.len()
+    }
+
+    fn copy_to(&self, dst: &mut [u8]) -> Result<(), Failure> {
+        self.as_slice().copy_to(dst)
     }
 }
 
@@ -1126,7 +1359,67 @@ fn create_shmem_permissive(name: &str, size: usize) -> Result<CustomShmem, Strin
 #[cfg(not(target_os = "windows"))]
 fn create_shmem_permissive(name: &str, size: usize) -> Result<shared_memory::Shmem, String> {
     let os_id = format!("/{}", name);
-    shared_memory::ShmemConf::new().size(size).os_id(os_id).create().map_err(|e| e.to_string())
+    let shm = shared_memory::ShmemConf::new().size(size).os_id(os_id).create().map_err(|e| e.to_string())?;
+    shm_registry::record(name);
+    Ok(shm)
+}
+
+#[cfg(unix)]
+mod shm_registry {
+    use std::ffi::CString;
+    use std::fs::{self, DirBuilder, OpenOptions};
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    use std::path::{Path, PathBuf};
+
+    fn dir() -> Option<PathBuf> {
+        std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".jpyrust").join("shm"))
+    }
+
+    pub fn record(name: &str) {
+        if let Some(dir) = dir() {
+            record_in(&dir, std::process::id(), name);
+        }
+    }
+
+    pub fn clean_dead() -> usize {
+        dir().map_or(0, |dir| clean_dead_in(&dir))
+    }
+
+    pub(crate) fn record_in(dir: &Path, pid: u32, name: &str) {
+        if DirBuilder::new().recursive(true).mode(0o700).create(dir).is_err() {
+            return;
+        }
+        let file = OpenOptions::new().create(true).append(true).mode(0o600).open(dir.join(pid.to_string()));
+        if let Ok(mut file) = file {
+            let _ = writeln!(file, "{}", name);
+        }
+    }
+
+    pub(crate) fn clean_dead_in(dir: &Path) -> usize {
+        let Ok(entries) = fs::read_dir(dir) else { return 0 };
+        let mut removed = 0;
+        for entry in entries.flatten() {
+            let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<i32>().ok()) else { continue };
+            if pid <= 0 || pid as u32 == std::process::id() || alive(pid) {
+                continue;
+            }
+            if let Ok(names) = fs::read_to_string(entry.path()) {
+                removed += names.lines().filter(|name| !name.is_empty() && unlink(name)).count();
+            }
+            let _ = fs::remove_file(entry.path());
+        }
+        removed
+    }
+
+    fn alive(pid: i32) -> bool {
+        let signalled = unsafe { libc::kill(pid, 0) } == 0;
+        signalled || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+
+    fn unlink(name: &str) -> bool {
+        CString::new(format!("/{}", name)).is_ok_and(|path| unsafe { libc::shm_unlink(path.as_ptr()) } == 0)
+    }
 }
 
 
@@ -1179,6 +1472,30 @@ fn cleanup_files(input: &str, output: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn segments_of_dead_processes_are_unlinked_and_live_ones_are_kept() {
+        let dir = std::env::temp_dir().join(format!("jpyrust-registry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut finished = Command::new("true").spawn().unwrap();
+        let dead_pid = finished.id();
+        finished.wait().unwrap();
+
+        let name = format!("JRregistry{}", std::process::id());
+        let mut shm = shared_memory::ShmemConf::new().size(4096).os_id(format!("/{}", name)).create().unwrap();
+        shm.set_owner(false);
+        drop(shm);
+        shm_registry::record_in(&dir, dead_pid, &name);
+        shm_registry::record_in(&dir, dead_pid, "JRalreadygone");
+        shm_registry::record_in(&dir, std::process::id(), "JRlive");
+
+        assert_eq!(shm_registry::clean_dead_in(&dir), 1);
+        assert!(shared_memory::ShmemConf::new().os_id(format!("/{}", name)).open().is_err());
+        assert!(!dir.join(dead_pid.to_string()).exists());
+        assert!(dir.join(std::process::id().to_string()).exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn command_fields_that_would_break_the_line_protocol_are_rejected() {

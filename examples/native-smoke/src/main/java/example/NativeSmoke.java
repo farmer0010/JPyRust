@@ -1,12 +1,15 @@
 package example;
 
+import com.jpyrust.ArrayRef;
 import com.jpyrust.GpuOutOfMemoryException;
 import com.jpyrust.JPyRustBridge;
+import com.jpyrust.NDArray;
 import com.jpyrust.TaskFailedException;
 import com.jpyrust.WorkerCrashedException;
 import com.jpyrust.WorkerTimeoutException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.stream.Stream;
@@ -22,6 +25,12 @@ public class NativeSmoke {
             python.initialize();
 
             check("CALL", "hello".equals(python.call("ECHO", "hello")), "ECHO returned the input");
+
+            try (ArrayRef input = python.put(NDArray.of(new float[] {1, 2, 3}, 3));
+                 ArrayRef doubled = python.callRef("DOUBLE", input, "")) {
+                float[] values = doubled.fetch().toFloatArray();
+                check("ARRAYREF", Arrays.equals(values, new float[] {2, 4, 6}), "doubled " + Arrays.toString(values) + " in shared memory");
+            }
 
             try (Stream<String> stream = python.callStream("COUNT", "5")) {
                 List<String> values = stream.toList();

@@ -43,11 +43,21 @@ Rust writes one command line to the worker's stdin and reads lines from its stdo
 
 `<metadata...>` is `SHMEM <input name> <input length> <output name> <output capacity> <args...>` when shared memory is used, otherwise just `<args...>` with the input in `input_<id>.dat`. Data files are a 4-byte big-endian length followed by the bytes.
 
+For `callRef`, `<metadata...>` is `REF <input name> <input length> <output name> <output capacity> <args...>`. The input is an array that is already in shared memory, and the task gets a read-only view of it instead of a copy. ` VIEWED` at the end of a `DONE` reply means the task still holds a view of that input.
+
 Every wait for a reply has a deadline: the startup timeout for `READY`, the task timeout for each `DONE`, `CHUNK` or `END`. A missed deadline or a closed pipe kills the process; the next call starts a new one.
 
 ## 4. Shared memory
 
 Each worker owns two named shared-memory buffers, input and output, that are reused across calls. They start at 1 MB and grow to the next power of two when a payload needs more, up to 256 MB (on Linux, at most half of the free space in `/dev/shm`). Python attaches to them by name and caches the handle. An output larger than the output buffer is written to a file for that call, and the buffer grows for the next one. If shared memory cannot be created at all, the worker switches to files for the rest of its life.
+
+On Linux and macOS a killed JVM (`kill -9`, the OOM killer) runs no cleanup, so its segments would stay until reboot. Each segment's name is therefore also appended to `~/.jpyrust/shm/<pid>` when it is created. Every bridge start reads that directory, unlinks the segments listed under processes that no longer exist and deletes their files; the files of running processes are left alone. A reused process ID only delays the cleanup to a later start. On Windows the system removes a named mapping when its last handle closes, so nothing is left behind.
+
+### Array references (experimental)
+
+`put` and `callRef` return an `ArrayRef`: a shared-memory buffer that Java owns, not a worker. `callRef` detaches the worker's output buffer after the task and hands it to the `ArrayRef`, so any worker can read it and it survives a worker crash. `close()` frees it once running calls have returned.
+
+A closed buffer goes to a list of at most four per bridge worker and is used for a later output, because new shared memory costs a zeroed page per 4 KB. A buffer is not reused when the reply said ` VIEWED` or the task failed, since Python may still read it. Arrays are limited to 256 MB.
 
 ## 5. Data conversion in the worker
 

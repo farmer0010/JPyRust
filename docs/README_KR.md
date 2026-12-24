@@ -158,7 +158,7 @@ JitPack도 모든 태그를 계속 제공합니다(`https://jitpack.io`의 `com.
 아무 Python 함수나 작업으로 등록해 Java에서 부를 수 있습니다. Python 의존성은 직접 정하고, 요청하지 않으면 `numpy` 외에는 아무것도 설치하지 않습니다.
 
 ```python
-# tasks/text_tasks.py
+# python/tasks/text_tasks.py
 from jpyrust import task
 
 @task("WORD_COUNT")
@@ -168,17 +168,18 @@ def word_count(data: bytes, args: str):
 
 ```java
 JPyRustBridge bridge = new JPyRustBridge("text")
-        .requirements(Path.of("python/requirements.txt"))
         .moduleDir(Path.of("python/tasks"));
 bridge.initialize();
 
 String json = bridge.call("WORD_COUNT", "hello jpyrust");        // {"words": 2, "args": ""}
-byte[] raw = bridge.call("WORD_COUNT", bytes, "any args here");  // 바이트 입력, 바이트 출력
+byte[] input = "bytes work too".getBytes(StandardCharsets.UTF_8);
+byte[] raw = bridge.call("WORD_COUNT", input, "any args here");   // 바이트 입력, 바이트 출력
+bridge.close();
 ```
 
 * 작업 함수는 입력 바이트와 `args` 문자열을 받습니다. `bytes`를 반환하면 그대로, `str`은 UTF-8로, 그 밖의 값은 JSON으로 보냅니다. 함수에서 난 예외는 Java에서 `TaskFailedException`이 됩니다.
 * 각 `moduleDir`의 모든 `.py` 파일을 데몬 시작 시 import합니다. 작업 이름은 대소문자를 구분하지 않고, 등록한 작업은 같은 이름의 내장 작업을 대체합니다. import에 실패한 모듈은 stderr에 알리고 건너뜁니다.
-* `requirements(...)`는 내장 코어 `requirements.txt`를 대체하고, 켠 extra의 의존성은 그 뒤에 덧붙습니다. 설치 여부는 파일의 SHA-256으로 판단하므로, 파일을 바꾸면 다음 `initialize()`에서 `pip install`을 다시 실행합니다.
+* 다른 패키지가 필요하면 `.requirements(Path.of("python/requirements.txt"))`를 추가하세요. `requirements(...)`는 내장 코어 `requirements.txt`를 대체하고, 켠 extra의 의존성은 그 뒤에 덧붙습니다. 설치 여부는 파일의 SHA-256으로 판단하므로, 파일을 바꾸면 다음 `initialize()`에서 `pip install`을 다시 실행합니다.
 * `workers(n)`이면 여러 스레드의 호출이 병렬로 돌고, `callAsync(...)`는 `CompletableFuture`를 돌려줍니다. 모든 옵션은 [API 문서](API.md)에 있습니다.
 * `bridge.proxy(MyTasks.class)`는 Java 인터페이스를 작업으로 구현합니다. 각 메서드는 이름이 같은(또는 `@Task("NAME")`으로 정한) 작업을 부르고 결과를 변환하므로, `double score(String text)`는 `double`을 돌려줍니다. 자세한 내용은 [Typed calls](API.md#typed-calls)를 보세요.
 * 클래스패스에 OpenTelemetry가 있으면 호출마다 client span이 생기고 trace가 Python으로 이어집니다. 작업은 그 아래 server span에서 돌기 때문에, 작업이 만든 span도 같은 trace에 들어갑니다. 자세한 내용은 [Tracing](API.md#tracing-opentelemetry)을 보세요.

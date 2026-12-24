@@ -375,8 +375,22 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
     private native void streamCancel();
 
+    private native long refCreate(String name, byte[] data);
+
+    private native long refExecute(String taskType, String requestId, String metadata, long input);
+
+    static native long refLength(long ref);
+
+    static native byte[] refRead(long ref, long offset, int length);
+
+    static native void refFree(long ref);
+
     private byte[] invokeTask(String taskType, String requestId, String metadata, byte[] data) {
         requireCommandFields(taskType, metadata);
+        return onIdleWorker(worker -> worker.executeTask(workDir, taskType, requestId, metadata, data));
+    }
+
+    private <T> T onIdleWorker(java.util.function.Function<JPyRustBridge, T> action) {
         lifecycleLock.readLock().lock();
         try {
             if (!initialized) {
@@ -384,7 +398,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             }
             JPyRustBridge worker = idleWorkers.take();
             try {
-                return PlatformThreads.call(() -> worker.executeTask(workDir, taskType, requestId, metadata, data));
+                return PlatformThreads.call(() -> action.apply(worker));
             } finally {
                 idleWorkers.add(worker);
             }
@@ -640,6 +654,39 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
     public NDArray call(String taskName, NDArray input, String args) {
         return toArray(taskName, call(taskName, input.npyBytes(), args));
+    }
+
+    /** Copies an array into shared memory once, so several calls can use it without sending it again. Experimental. */
+    public ArrayRef put(NDArray input) {
+        // macOS limits shared memory names to 31 characters.
+        String name = "jpr_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 24);
+        lifecycleLock.readLock().lock();
+        try {
+            if (!initialized) {
+                throw new IllegalStateException("JPyRustBridge is not initialized or already closed");
+            }
+            return ArrayRef.adopt(PlatformThreads.call(() -> refCreate(name, input.npyBytes())), "put");
+        } finally {
+            lifecycleLock.readLock().unlock();
+        }
+    }
+
+    /** Runs a task on a referenced array and leaves its result in shared memory. Experimental. */
+    public ArrayRef callRef(String taskName, ArrayRef input, String args) {
+        requireSingleLine(args);
+        requireCommandFields(taskName, args);
+        String requestId = java.util.UUID.randomUUID().toString();
+        Tracing.Span span = Tracing.start(taskName);
+        try {
+            String metadata = Tracing.args(args, span);
+            ArrayRef result = input.use(pointer -> ArrayRef.adopt(
+                    onIdleWorker(worker -> worker.refExecute(taskName, requestId, metadata, pointer)), taskName));
+            span.end(null);
+            return result;
+        } catch (RuntimeException e) {
+            span.end(e);
+            throw e;
+        }
     }
 
     public CompletableFuture<NDArray> callAsync(String taskName, NDArray input, String args) {

@@ -180,6 +180,24 @@ def segment(image, args):          # numpy.ndarray, shape (480, 640, 3), read-on
 * `shape()`, `dtype()`, `size()` and the read-only `data()` buffer describe the array; `toNpy()` / `NDArray.fromNpy(byte[])` convert to and from `.npy` bytes, which `numpy.load` reads.
 * Any `bytes` input that starts with the `.npy` magic `\x93NUMPY` reaches the task as an array.
 
+### Arrays kept in shared memory (experimental)
+
+`put` copies an array into shared memory once and returns an `ArrayRef`. `callRef` runs a task on it and keeps the task's result there too, so a chain of calls passes small handles instead of sending the array each time. This API may change.
+
+```java
+try (ArrayRef image = bridge.put(NDArray.ofUInt8(pixels, 480, 640, 3));
+     ArrayRef features = bridge.callRef("FEATURES", image, "");
+     ArrayRef scores = bridge.callRef("SCORE", features, "")) {
+    float[] top = scores.fetch(0, 10).toFloatArray();   // copies only these 10 values to Java
+}
+```
+
+* The task receives the array as a read-only `numpy.ndarray`, as with `call`, and must return a NumPy array; anything else throws `JPyRustException`.
+* An `ArrayRef` never changes after it is created. Java owns it, not a worker, so every worker of the bridge reads the same memory and it survives a worker crash or restart.
+* `fetch()` copies the whole array to Java and `fetch(start, count)` a range of elements in row-major order; `shape()`, `dtype()` and `size()` read only the header.
+* `close()` frees the memory once calls that use it have returned; afterwards it can no longer be used. An `ArrayRef` that is never closed is freed when it is garbage-collected.
+* One array can be at most 256 MB. On Linux and macOS, memory left behind by a JVM that was killed is removed the next time a bridge starts.
+
 ## Batching
 
 A GPU handles 32 inputs in about the time it takes for one, but each `call` sends one input. `Batcher` collects single-item calls, sends them to the task as one array stacked along a new first axis, and splits the returned array along its first axis back to each caller.

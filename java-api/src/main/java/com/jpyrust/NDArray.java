@@ -149,6 +149,18 @@ public final class NDArray {
         if (!isNpy(npy)) {
             throw new JPyRustException("Not a NumPy .npy array (" + npy.length + " bytes)");
         }
+        Header header = parseHeader(npy);
+        long expected = (long) count(header.shape) * header.dtype.itemSize;
+        if (npy.length - header.dataOffset != expected) {
+            throw new JPyRustException("Array data is " + (npy.length - header.dataOffset) + " bytes, expected " + expected);
+        }
+        return new NDArray(header.dtype, header.shape, npy, header.dataOffset);
+    }
+
+    record Header(DType dtype, int[] shape, int dataOffset) {
+    }
+
+    static Header parseHeader(byte[] npy) {
         int major = npy[6];
         ByteBuffer header = ByteBuffer.wrap(npy).order(ByteOrder.LITTLE_ENDIAN);
         int headerLength = major == 1 ? Short.toUnsignedInt(header.getShort(8)) : header.getInt(8);
@@ -164,11 +176,7 @@ public final class NDArray {
                 .mapToInt(Integer::parseInt)
                 .toArray();
         int offset = headerStart + headerLength;
-        long expected = (long) count(shape) * dtype.itemSize;
-        if (npy.length - offset != expected) {
-            throw new JPyRustException("Array data is " + (npy.length - offset) + " bytes, expected " + expected);
-        }
-        return new NDArray(dtype, shape, npy, offset);
+        return new Header(dtype, shape, offset);
     }
 
     public DType dtype() {

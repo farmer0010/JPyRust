@@ -10,11 +10,13 @@ import importlib.util
 import glob
 import collections.abc
 import contextlib
+import ctypes
 import json
 import math
 import queue
 import threading
 import traceback
+import weakref
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jpyrust
@@ -134,12 +136,19 @@ def load_module_file(module_name, module_file):
 
 NPY_MAGIC = b"\x93NUMPY"
 
-def decode_input(data):
-    if not data.startswith(NPY_MAGIC):
+def npy_header(data):
+    # BytesIO shares a bytes object but copies a memoryview, so give it only the header of an array in shared memory.
+    if isinstance(data, bytes):
         return data
+    size = 10 + struct.unpack_from("<H", data, 8)[0] if data[6] == 1 else 12 + struct.unpack_from("<I", data, 8)[0]
+    return bytes(data[:size])
+
+def decode_input(data):
+    if bytes(data[:len(NPY_MAGIC)]) != NPY_MAGIC:
+        return bytes(data)
     import numpy
     from numpy.lib import format as npy
-    stream = io.BytesIO(data)
+    stream = io.BytesIO(npy_header(data))
     version = npy.read_magic(stream)
     read_header = npy.read_array_header_1_0 if version == (1, 0) else npy.read_array_header_2_0
     shape, fortran_order, dtype = read_header(stream)
@@ -243,7 +252,8 @@ def make_task_handler(fn, name=None):
                     getattr(result, "close", lambda: None)()
                     raise TypeError("the task yields results; call it with callStream")
             written = write_output_data(request_id, to_output_parts(result), out_info)
-            return f"DONE {written}"
+            del result, data
+            return f"DONE {written}{viewed_marker()}"
         except Exception as e:
             return error_line(e)
 
@@ -281,6 +291,28 @@ def lane_shared_memory():
         _lane.shared_memory = {}
     return _lane.shared_memory
 
+def view_ref_input(name, size):
+    # Every view a task makes of the input keeps this ctypes array alive, so the weak reference tells whether one is
+    # left. memoryview.release() cannot: numpy holds the underlying buffer, not the memoryview it was given.
+    owner = (ctypes.c_ubyte * size).from_buffer(attach_shared_memory(name).buf)
+    _lane.ref_input = weakref.ref(owner)
+    return memoryview(owner).cast("B").toreadonly()
+
+def viewed_marker():
+    # Tells Rust not to reuse the memory of a REF input that the task still has a view of.
+    owner = getattr(_lane, "ref_input", None)
+    _lane.ref_input = None
+    return " VIEWED" if owner is not None and owner() is not None else ""
+
+MAX_IDLE_MAPPINGS = 6
+
+def can_stay_mapped(shm):
+    # Mapping memory again costs a page fault per page, so keep what Rust may reuse. Unlinked memory is never reused.
+    try:
+        return os.fstat(shm._fd).st_nlink > 0
+    except (AttributeError, OSError):
+        return False
+
 def attach_shared_memory(name):
     shared_memory = lane_shared_memory()
     if name not in shared_memory:
@@ -293,10 +325,24 @@ def attach_shared_memory(name):
 
 def release_shared_memory(keep):
     shared_memory = lane_shared_memory()
-    for name in [n for n in shared_memory if n not in keep]:
-        shared_memory.pop(name).close()
+    idle = [n for n in shared_memory if n not in keep]
+    mapped = [n for n in idle if can_stay_mapped(shared_memory[n])]
+    for name in [n for n in idle if n not in mapped] + mapped[:-MAX_IDLE_MAPPINGS]:
+        detach(shared_memory.pop(name))
+
+def detach(shm):
+    try:
+        shm.close()
+    except BufferError:
+        # A task kept a view of a REF input: the view now owns the mapping, which goes away with it.
+        shm._buf = shm._mmap = None
+        shm.close()
 
 def parse_input_protocol(request_id, metadata):
+    if len(metadata) >= 5 and metadata[0] == "REF":
+        in_name, in_size, out_name, out_capacity = metadata[1], int(metadata[2]), metadata[3], int(metadata[4])
+        release_shared_memory({in_name, out_name})
+        return view_ref_input(in_name, in_size), metadata[5:], (out_name, out_capacity)
     if len(metadata) >= 5 and metadata[0] == "SHMEM":
         in_name, in_size, out_name, out_capacity = metadata[1], int(metadata[2]), metadata[3], int(metadata[4])
         release_shared_memory({in_name, out_name})
@@ -380,6 +426,7 @@ def lane_loop(lane_id, inbox):
         parts = line.split()
         if parts:
             run_command(parts)
+    close_shared_memory()
 
 class StdinInbox:
     def get(self):
@@ -400,6 +447,11 @@ def single_lane_loop():
         parts = line.split()
         if parts:
             run_command(parts)
+    close_shared_memory()
+
+def close_shared_memory():
+    for name in list(lane_shared_memory()):
+        detach(lane_shared_memory().pop(name))
 
 def daemon_loop():
     print("READY", flush=True)
