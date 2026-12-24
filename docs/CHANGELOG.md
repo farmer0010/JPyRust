@@ -3,6 +3,7 @@
 * **Unreleased**
     * **Breaking:** The default Python is CPython 3.12 instead of 3.11 (`pythonVersion`, `jpyrust.python-version`). Each instance downloads 3.12 and rebuilds its venv on the first `initialize()` after the upgrade, and task code runs on 3.12, which removed `distutils`, `imp`, `asynchat`, `asyncore` and `smtpd`. Set `pythonVersion("3.11")` to keep 3.11, which stays supported with the same pins. See [Migrating to 4.0.0](COMPATIBILITY.md#migrating-to-400).
     * **Security:** Each GitHub release carries CycloneDX SBOMs of the Java API and of the Rust crates in the bundled native libraries. SECURITY.md states response targets (reply within 7 days, a patch within 30 days for a confirmed high or critical issue), and an OpenSSF Scorecard workflow publishes the repository's score, shown as a README badge.
+    * **Docs:** BENCHMARKS.md breaks a 16-byte call down: on an Apple M5, 5.4 of its 11.4 µs is the worker sleeping and waking up, 1.4 µs the pipe transfer, 2–3 µs worker dispatch and 1.4–2.5 µs JNI and the Rust bridge. `benchmarks/latency_breakdown.py` reproduces it.
 
 * **v3.5.1**
     * **Fix:** The `embedding` extra pools the way the model's sentence-transformers config says (first token for `bge`, last token for `Qwen3-Embedding`) instead of always taking the mean. With the mean, `bge-small-en-v1.5` vectors had a cosine similarity of only 0.95 to sentence-transformers' vectors for the same text, and `Qwen3-Embedding-0.6B` 0.75; now all three tested models give the same vectors.

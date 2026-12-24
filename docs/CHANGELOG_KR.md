@@ -3,6 +3,7 @@
 * **Unreleased**
     * **호환성 변경:** 기본 Python이 CPython 3.11에서 3.12로 바뀝니다(`pythonVersion`, `jpyrust.python-version`). 업그레이드 뒤 첫 `initialize()`에서 인스턴스마다 3.12를 내려받고 venv를 다시 만들며, 작업 코드는 3.12에서 돕니다. 3.12에서는 `distutils`, `imp`, `asynchat`, `asyncore`, `smtpd`가 빠졌습니다. 3.11을 계속 쓰려면 `pythonVersion("3.11")`을 설정하세요. 3.11도 같은 고정 버전으로 계속 지원합니다. [4.0.0으로 옮기기](COMPATIBILITY.md#migrating-to-400)를 보세요.
     * **보안:** GitHub 릴리스마다 Java API와 번들 네이티브 라이브러리에 들어간 Rust 크레이트의 CycloneDX SBOM을 첨부합니다. SECURITY.md에 대응 목표(7일 안에 접수 답변, 확인된 high·critical 문제는 30일 안에 패치)를 적었고, OpenSSF Scorecard 워크플로가 저장소 점수를 게시해 README 배지로 보여 줍니다.
+    * **문서:** BENCHMARKS.md에 16바이트 호출의 시간 분해를 추가했습니다. Apple M5에서 11.4µs 중 5.4µs가 워커가 잠들었다 깨어나는 시간, 1.4µs가 파이프 전송, 2~3µs가 워커 디스패치, 1.4~2.5µs가 JNI와 Rust 브리지입니다. `benchmarks/latency_breakdown.py`로 재현할 수 있습니다.
 
 * **v3.5.1**
     * **수정:** `embedding` extra가 항상 평균을 내는 대신 모델의 sentence-transformers 설정대로 pooling합니다(`bge`는 첫 토큰, `Qwen3-Embedding`은 마지막 토큰). 평균을 쓰면 같은 텍스트에 대해 sentence-transformers 벡터와의 코사인 유사도가 `bge-small-en-v1.5`는 0.95, `Qwen3-Embedding-0.6B`는 0.75에 그쳤고, 이제 시험한 세 모델 모두 같은 벡터를 냅니다.
