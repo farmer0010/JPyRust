@@ -11,6 +11,11 @@ def echo(data, args):
     return data
 
 
+@task("DOUBLE")
+def double(data, args):
+    return data * 2
+
+
 @task("PID")
 def pid(data, args):
     return str(os.getpid())
