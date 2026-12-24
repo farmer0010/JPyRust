@@ -1006,6 +1006,9 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
             device: device_str,
         });
 
+        #[cfg(unix)]
+        shm_registry::clean_dead();
+
         if let Err(e) = state.start_daemon() {
             return Err(Failure { class: e.class, message: format!("Daemon start failed: {}", e.message) });
         }
@@ -1356,7 +1359,67 @@ fn create_shmem_permissive(name: &str, size: usize) -> Result<CustomShmem, Strin
 #[cfg(not(target_os = "windows"))]
 fn create_shmem_permissive(name: &str, size: usize) -> Result<shared_memory::Shmem, String> {
     let os_id = format!("/{}", name);
-    shared_memory::ShmemConf::new().size(size).os_id(os_id).create().map_err(|e| e.to_string())
+    let shm = shared_memory::ShmemConf::new().size(size).os_id(os_id).create().map_err(|e| e.to_string())?;
+    shm_registry::record(name);
+    Ok(shm)
+}
+
+#[cfg(unix)]
+mod shm_registry {
+    use std::ffi::CString;
+    use std::fs::{self, DirBuilder, OpenOptions};
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    use std::path::{Path, PathBuf};
+
+    fn dir() -> Option<PathBuf> {
+        std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".jpyrust").join("shm"))
+    }
+
+    pub fn record(name: &str) {
+        if let Some(dir) = dir() {
+            record_in(&dir, std::process::id(), name);
+        }
+    }
+
+    pub fn clean_dead() -> usize {
+        dir().map_or(0, |dir| clean_dead_in(&dir))
+    }
+
+    pub(crate) fn record_in(dir: &Path, pid: u32, name: &str) {
+        if DirBuilder::new().recursive(true).mode(0o700).create(dir).is_err() {
+            return;
+        }
+        let file = OpenOptions::new().create(true).append(true).mode(0o600).open(dir.join(pid.to_string()));
+        if let Ok(mut file) = file {
+            let _ = writeln!(file, "{}", name);
+        }
+    }
+
+    pub(crate) fn clean_dead_in(dir: &Path) -> usize {
+        let Ok(entries) = fs::read_dir(dir) else { return 0 };
+        let mut removed = 0;
+        for entry in entries.flatten() {
+            let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<i32>().ok()) else { continue };
+            if pid <= 0 || pid as u32 == std::process::id() || alive(pid) {
+                continue;
+            }
+            if let Ok(names) = fs::read_to_string(entry.path()) {
+                removed += names.lines().filter(|name| !name.is_empty() && unlink(name)).count();
+            }
+            let _ = fs::remove_file(entry.path());
+        }
+        removed
+    }
+
+    fn alive(pid: i32) -> bool {
+        let signalled = unsafe { libc::kill(pid, 0) } == 0;
+        signalled || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+
+    fn unlink(name: &str) -> bool {
+        CString::new(format!("/{}", name)).is_ok_and(|path| unsafe { libc::shm_unlink(path.as_ptr()) } == 0)
+    }
 }
 
 
@@ -1409,6 +1472,30 @@ fn cleanup_files(input: &str, output: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn segments_of_dead_processes_are_unlinked_and_live_ones_are_kept() {
+        let dir = std::env::temp_dir().join(format!("jpyrust-registry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut finished = Command::new("true").spawn().unwrap();
+        let dead_pid = finished.id();
+        finished.wait().unwrap();
+
+        let name = format!("JRregistry{}", std::process::id());
+        let mut shm = shared_memory::ShmemConf::new().size(4096).os_id(format!("/{}", name)).create().unwrap();
+        shm.set_owner(false);
+        drop(shm);
+        shm_registry::record_in(&dir, dead_pid, &name);
+        shm_registry::record_in(&dir, dead_pid, "JRalreadygone");
+        shm_registry::record_in(&dir, std::process::id(), "JRlive");
+
+        assert_eq!(shm_registry::clean_dead_in(&dir), 1);
+        assert!(shared_memory::ShmemConf::new().os_id(format!("/{}", name)).open().is_err());
+        assert!(!dir.join(dead_pid.to_string()).exists());
+        assert!(dir.join(std::process::id().to_string()).exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn command_fields_that_would_break_the_line_protocol_are_rejected() {
