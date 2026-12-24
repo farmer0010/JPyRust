@@ -5,6 +5,7 @@
     * **기능(실험):** `put(NDArray)`와 `callRef(task, ArrayRef, args)`가 배열을 호출 사이에 공유 메모리에 남겨 두고 `ArrayRef`를 돌려줍니다. 이어지는 호출은 배열을 매번 복사하지 않고 핸들만 넘깁니다. 모든 워커가 같은 메모리를 읽고 워커가 재시작돼도 남으며, `fetch`로 전체나 일부를 Java로 복사합니다. 배열 하나는 256MB까지이고 API는 바뀔 수 있습니다.
     * **수정:** Linux와 macOS에서 `kill -9`나 OOM으로 강제 종료된 JVM의 공유 메모리가 재부팅까지 남지 않습니다. 브리지가 시작할 때마다 `~/.jpyrust/shm/<pid>`를 보고 이미 끝난 프로세스의 세그먼트를 지웁니다(#175).
     * **보안:** GitHub 릴리스마다 Java API와 번들 네이티브 라이브러리에 들어간 Rust 크레이트의 CycloneDX SBOM을 첨부합니다. SECURITY.md에 대응 목표(7일 안에 접수 답변, 확인된 high·critical 문제는 30일 안에 패치)를 적었고, OpenSSF Scorecard 워크플로가 저장소 점수를 게시해 README 배지로 보여 줍니다.
+    * **문서:** BENCHMARKS.md에 16바이트 호출의 시간 분해를 추가했습니다. Apple M5에서 11.4µs 중 5.4µs가 워커가 잠들었다 깨어나는 시간, 1.4µs가 파이프 전송, 2~3µs가 워커 디스패치, 1.4~2.5µs가 JNI와 Rust 브리지입니다. `benchmarks/latency_breakdown.py`로 재현할 수 있습니다.
 
 * **v3.5.1**
     * **수정:** `embedding` extra가 항상 평균을 내는 대신 모델의 sentence-transformers 설정대로 pooling합니다(`bge`는 첫 토큰, `Qwen3-Embedding`은 마지막 토큰). 평균을 쓰면 같은 텍스트에 대해 sentence-transformers 벡터와의 코사인 유사도가 `bge-small-en-v1.5`는 0.95, `Qwen3-Embedding-0.6B`는 0.75에 그쳤고, 이제 시험한 세 모델 모두 같은 벡터를 냅니다.

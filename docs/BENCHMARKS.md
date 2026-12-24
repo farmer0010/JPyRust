@@ -68,6 +68,28 @@ JSON is how arrays usually cross an HTTP boundary between Java and Python: the J
 
 Jep is 2–5× faster than JPyRust because nothing leaves the process. That is the trade: a native crash in Jep's Python takes the JVM down, and all Jep threads share one GIL. Every out-of-process option is slower than JPyRust at every size measured.
 
+## Where a 16-byte call spends its time
+
+About half of a 16-byte call is the operating system putting the worker to sleep and waking it again; moving the bytes through the pipe takes 1.4 µs. `benchmarks/latency_breakdown.py` starts the real `ai_worker.py` and calls the same `ECHO` task with the same `EXECUTE … SHMEM …` lines the Rust bridge sends, then times plain pipe echoes to separate the parts. The Java total comes from JMH (`CallLatencyBenchmark.jpyrust`, size 16) on the same machine.
+
+Apple M5, macOS 26.6, OpenJDK 17.0.18, CPython 3.12.16, 20,000 samples after 2,000 warm-up, p50 in µs, two runs on 2026-12-24:
+
+| Part | How it is measured | Run 1 | Run 2 |
+| --- | --- | --- | --- |
+| Pipe transfer | echo through a pipe with both processes spinning instead of sleeping (S) | 1.4 | 1.4 |
+| Sleeping and waking up | ordinary blocking pipe echo (A) minus S | 5.4 | 5.5 |
+| Worker parsing, dispatch, shared-memory I/O | worker round trip (B) minus A | 3.2 | 2.0 |
+| JNI, Rust bridge, Java side | Java call (J, JMH p50 11.4) minus B | 1.4 | 2.5 |
+| **Total** | J | **11.4** | **11.4** |
+
+* The Python driver stands in for the Rust bridge in S, A and B, so its own write and read cost is counted there and the last row is the difference between the two drivers plus JNI. The parts are differences of medians and add up to the measured total by construction.
+* The wake-up share means a worker that polls for the next request instead of blocking could save about 5 µs per call, at the price of one busy core per lane. That is the first thing to try before a remote transport (see issue #172).
+
+```bash
+PY=~/.jpyrust/cache/cpython-3.12.16+20261110-aarch64-apple-darwin-install_only/python/bin/python3
+$PY benchmarks/latency_breakdown.py --java-p50 11.4   # J from ./gradlew :benchmarks:jmh -PjmhIncludes='CallLatencyBenchmark.jpyrust'
+```
+
 ## What this does and does not show
 
 * **Shown:** for in-machine calls, shared memory plus a pipe beats HTTP over loopback at every payload size measured, and `workers(n)` turns CPU-bound Python into multi-core throughput without a separate service.
