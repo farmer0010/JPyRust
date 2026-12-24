@@ -2,6 +2,7 @@
 
 * **Unreleased**
     * **Breaking:** The default Python is CPython 3.12 instead of 3.11 (`pythonVersion`, `jpyrust.python-version`). Each instance downloads 3.12 and rebuilds its venv on the first `initialize()` after the upgrade, and task code runs on 3.12, which removed `distutils`, `imp`, `asynchat`, `asyncore` and `smtpd`. Set `pythonVersion("3.11")` to keep 3.11, which stays supported with the same pins. See [Migrating to 4.0.0](COMPATIBILITY.md#migrating-to-400).
+    * **Feature (experimental):** `put(NDArray)` and `callRef(task, ArrayRef, args)` keep arrays in shared memory between calls and return an `ArrayRef`, so a chain of calls passes handles instead of copying the array each time. Any worker reads the same memory, it survives worker restarts, and `fetch` copies all or part of it to Java. Arrays are limited to 256 MB. The API may change.
     * **Fix:** Shared memory of a JVM killed with `kill -9` or by the OOM killer no longer stays until reboot on Linux and macOS: each bridge start removes the segments of processes that have exited, found through `~/.jpyrust/shm/<pid>` (#175).
     * **Security:** Each GitHub release carries CycloneDX SBOMs of the Java API and of the Rust crates in the bundled native libraries. SECURITY.md states response targets (reply within 7 days, a patch within 30 days for a confirmed high or critical issue), and an OpenSSF Scorecard workflow publishes the repository's score, shown as a README badge.
 
