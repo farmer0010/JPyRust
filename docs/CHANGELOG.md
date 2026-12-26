@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Dependencies:** The `vision` extra pins ultralytics 8.4.254 instead of 8.4.250. The OpenTelemetry API the library compiles against is 1.69.1 (applications still bring their own), and the examples use Spring Boot 4.2.1 and Spring AI 2.1.1.
+
 * **v4.1.1**
     * **Fix:** A remote call or stream no longer waits forever when the agent stops answering without closing the connection, such as a server that lost power or a stalled SSH tunnel: after the bridge's task timeout plus 5 s it fails with `WorkerTimeoutException`. Remote connections also turn on TCP keepalive.
     * **Security:** The Dockerfiles pin their base images by digest (Dependabot now updates them), and CI installs the Python test dependencies from `python-core/tests/requirements.txt` with `--require-hashes`. SECURITY.md links the private report form directly.
