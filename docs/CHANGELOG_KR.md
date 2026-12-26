@@ -1,6 +1,7 @@
 # 변경 이력
 
 * **Unreleased**
+    * **기능(실험):** 워커를 다른 머신에서 돌릴 수 있습니다. GPU 서버에서 `java -jar jpyrust.jar agent`가 Python을 준비하고 토큰과 함께 127.0.0.1:7070에서 워커를 제공하며, `remote("127.0.0.1:7070", token)`을 설정한 브리지는 호출을 그쪽으로 보냅니다. 암호화는 SSH 터널이 맡습니다. `call`은 같은 예외와 함께 동작하고, 스트림과 `ArrayRef`는 아직 안 됩니다. 루프백에서 16바이트 호출이 34.8µs였습니다. [Remote workers](API.md#remote-workers-experimental) 참고.
     * **기능:** `put`과 `callRef`가 256MB가 아니라 2GB까지의 배열을 받습니다(Linux에서는 `/dev/shm` 여유 공간의 절반까지). 256MB가 넘는 결과가 한 번 나오면 그 워커의 다음 `callRef`는 파일 대신 그 크기의 공유 메모리에 씁니다. Apple M5에서 300MB 배열 호출이 184ms에서 140~147ms로 줄었습니다. 256MB가 넘는 버퍼는 재사용하려고 남겨 두지 않고 close할 때 해제합니다.
     * **기능:** `spinWait(Duration)`(`jpyrust.spin-wait-micros`)을 켜면 호출 스레드, 브리지의 읽기 스레드, 워커가 잠들기 전에 그 시간 동안 다음 메시지를 계속 확인합니다. Apple M5에서 50µs로 켜면 16바이트 호출 p50이 11.9µs에서 7.5µs로 줄었고, 한가한 브리지는 여전히 CPU를 쓰지 않습니다. 기본은 꺼짐이고, Linux·macOS에서 `threads(1)`일 때만 동작합니다. [Spin waiting](API.md#spin-waiting) 참고.
     * **보안:** GitHub 릴리스마다 JAR, 네이티브 라이브러리, SBOM에 대한 서명된 SLSA 빌드 출처 증명(`jpyrust-<version>.intoto.jsonl`)이 붙습니다. 태그 빌드에서 `actions/attest-build-provenance`가 만들며, 내려받은 파일은 `gh attestation verify <파일> -R farmer0010/JPyRust`로 확인합니다([SECURITY.md](SECURITY.md)).

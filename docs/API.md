@@ -32,6 +32,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `workers(int count)` | 1 | Number of Python processes. Calls from different threads run in parallel, one per process. |
 | `threads(int count)` | 1 | Calls each worker process runs at the same time, on that many Python threads sharing the process's modules and models. `workers(2).threads(4)` takes up to 8 calls at once in 2 processes. See [Threads in a worker](#threads-in-a-worker). |
 | `spinWait(Duration window)` | 0 (off) | How long the caller, the bridge's reader thread and the worker keep checking for the next message before they sleep, up to 10 ms. Cuts a small call from about 12 to 7.5 µs on an Apple M5 when calls follow each other closely. Linux and macOS only, and only with `threads(1)`. See [Spin waiting](#spin-waiting). |
+| `remote(String hostAndPort, String token)` | none | Runs calls on the workers of a `java -jar jpyrust.jar agent` on another machine instead of starting Python here. Experimental. See [Remote workers](#remote-workers-experimental). |
 | `devices(String... devices)` | none | One worker per entry, each pinned to a device: `"cuda:N"` sets `CUDA_VISIBLE_DEVICES=N` for that worker (the task always sees `cuda:0`), `"mps"` runs on the Apple Silicon GPU (repeat it for several workers sharing that GPU), `"cpu"` hides every GPU. Replaces `workers(n)`; the later of the two calls wins. |
 | `torch(String build)` | `"default"` | Which torch build pip installs when the requirements include `torch`: `"default"` (PyPI), `"cpu"`, a CUDA build such as `"cu121"`, a ROCm build such as `"rocm6.2"`, or `"auto"` (the newest CUDA build the NVIDIA driver supports and that is published for the pinned torch version; `cpu` without an NVIDIA GPU; `default` on macOS). A change rebuilds the venv. |
 | `timeouts(Duration startup, Duration task)` | 600 s, 300 s | Startup covers interpreter start and module import (model loading). A task that exceeds its timeout kills the worker. |
@@ -67,6 +68,31 @@ Without it, about half of a 16-byte call is the operating system putting threads
 * While a call is running, the caller and the reader thread each keep a core busy for up to the window, and the worker does after each reply.
 * All three have to spin. Spinning only in the caller or only in the worker made a 16-byte call slower (14.2 and 13.7 µs), because a sleeping thread then wakes a spinning one, which costs more than waking a sleeping one.
 * It does nothing on Windows or with `threads(n)` above 1, where requests pass through a queue inside the worker.
+
+## Remote workers (experimental)
+
+Workers can run on another machine, such as a GPU server, while the application calls them as before. On the server, `agent` prepares Python like `setup` and then serves its workers:
+
+```bash
+# GPU server
+export JPYRUST_AGENT_TOKEN=$(openssl rand -hex 24)
+java -jar jpyrust-<version>.jar agent --instance detector --extras vision --torch auto --workers 2 --module-dir tasks
+
+# your machine: forward the port over SSH, then connect to it locally
+ssh -N -L 7070:127.0.0.1:7070 user@gpu-server
+```
+
+```java
+try (JPyRustBridge bridge = new JPyRustBridge("detector").remote("127.0.0.1:7070", System.getenv("JPYRUST_REMOTE_TOKEN"))) {
+    bridge.initialize();
+    byte[] result = bridge.call("DETECT", image, "");
+}
+```
+
+* The agent listens on 127.0.0.1 unless `--bind` says otherwise, and the connection is not encrypted: SSH does the encryption and the login, and the token keeps other users of the server out of the port. The agent compares the token in constant time, reads nothing larger than 1 KB before it, and checks task names and arguments again itself.
+* `call` (bytes, text, `NDArray` and typed calls) works. `callStream`, `put` and `callRef` throw `UnsupportedOperationException` for now, and settings such as `workers` or `extras` belong on the agent.
+* Errors arrive as the same exceptions: a Python error is a `TaskFailedException` with the same message, and a crashed or timed-out worker on the server is a `WorkerCrashedException` or `WorkerTimeoutException`. A lost connection fails the call in progress with `WorkerCrashedException`; the next call connects again.
+* Over loopback on an Apple M5, through the agent and back: 16 bytes 34.8 µs, 64 KB 62.3 µs and 1 MB 293.8 µs at p50, against 11.9, 18.4 and 82.9 µs for a local bridge. A real network adds its round trip and the time to send the bytes (1 MB is about 0.8 ms each way at 10 Gb/s), so send the GPU server small inputs where you can.
 
 ## Calling tasks
 
@@ -356,6 +382,7 @@ Every setting that depends on the machine can be set when the application starts
 | `jpyrust.workers` | `JPYRUST_WORKERS` | `workers(...)` |
 | `jpyrust.threads` | `JPYRUST_THREADS` | `threads(...)` |
 | `jpyrust.spin-wait-micros` | `JPYRUST_SPIN_WAIT_MICROS` | `spinWait(...)`, in microseconds |
+| `jpyrust.remote`, `jpyrust.remote-token` | `JPYRUST_REMOTE`, `JPYRUST_REMOTE_TOKEN` | `remote(...)` |
 | `jpyrust.llm-backend` | `JPYRUST_LLM_BACKEND` | `llmBackend(...)` |
 
 ```bash
@@ -405,6 +432,7 @@ java -jar jpyrust-4.0.0.jar setup --instance detector --torch auto --extras visi
 | --- | --- |
 | `doctor` | Prints the OS, Java, NVIDIA GPUs and driver CUDA version (or the Apple chip on macOS), the cached Python builds, and the recommended `torch` build and `devices` with the matching `-D` flags |
 | `setup [options]` | Runs the same provisioning as `initialize()` into `~/.jpyrust/<instance>` (or `--work-dir`), starts a worker once and prints its status. Options: `--instance`, `--work-dir`, `--python-version`, `--python`, `--torch`, `--extras a,b`, `--requirements`, `--module-dir` (repeatable) |
+| `agent [options]` | Prepares Python like `setup`, then serves the workers to `remote(...)` clients until stopped. Extra options: `--port` (7070), `--bind` (127.0.0.1), `--workers`. The token comes from `JPYRUST_AGENT_TOKEN`; without it the agent makes one and prints it. See [Remote workers](#remote-workers-experimental). Experimental |
 | `version` | Prints the version |
 
 Run `setup` in a Docker build step with the same instance id and options as the application, and the application starts without downloading anything.

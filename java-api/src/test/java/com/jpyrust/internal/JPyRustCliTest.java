@@ -33,6 +33,9 @@ public class JPyRustCliTest {
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("Unknown option: --gpu"));
         assertEquals(1, run("setup", "--torch", "cuda12"));
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("Unknown torch build"));
+        assertEquals(1, run("agent", "--port", "seventy"));
+        assertEquals(1, run("agent", "--gpu", "yes"));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("Unknown option: --gpu"));
     }
 
     @Test
