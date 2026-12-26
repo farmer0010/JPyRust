@@ -12,13 +12,58 @@ import java.util.function.LongFunction;
 public final class ArrayRef implements AutoCloseable {
 
     private final Buffer buffer;
+    private final RemoteWorkers owner;
+    private final long remoteId;
+    private final long remoteLength;
     private final Cleaner.Cleanable cleanable;
     private final NDArray.Header header;
 
     private ArrayRef(Buffer buffer, NDArray.Header header) {
         this.buffer = buffer;
+        this.owner = null;
+        this.remoteId = 0;
+        this.remoteLength = 0;
         this.header = header;
         this.cleanable = JPyRustBridge.CLEANER.register(this, buffer::close);
+    }
+
+    private ArrayRef(RemoteWorkers owner, long id, long length, NDArray.Header header) {
+        this.buffer = null;
+        this.owner = owner;
+        this.remoteId = id;
+        this.remoteLength = length;
+        this.header = header;
+        this.cleanable = JPyRustBridge.CLEANER.register(this, () -> owner.free(id));
+    }
+
+    static ArrayRef remote(RemoteWorkers owner, long id, long length, byte[] header) {
+        return new ArrayRef(owner, id, length, NDArray.parseHeader(header));
+    }
+
+    long remoteId(RemoteWorkers expected) {
+        if (owner != expected) {
+            throw new IllegalArgumentException("This ArrayRef belongs to another bridge");
+        }
+        return remoteId;
+    }
+
+    byte[] headerBytes() {
+        return read(0, header.dataOffset());
+    }
+
+    long length() {
+        return owner != null ? remoteLength : use(JPyRustBridge::refLength);
+    }
+
+    byte[] read(long offset, int length) {
+        if (owner != null) {
+            try {
+                return owner.read(remoteId, offset, length);
+            } finally {
+                java.lang.ref.Reference.reachabilityFence(this);
+            }
+        }
+        return use(pointer -> JPyRustBridge.refRead(pointer, offset, length));
     }
 
     static ArrayRef adopt(long pointer, String source) {
@@ -60,8 +105,7 @@ public final class ArrayRef implements AutoCloseable {
 
     /** Copies the whole array to Java. */
     public NDArray fetch() {
-        return use(pointer -> NDArray.fromNpy(
-                JPyRustBridge.refRead(pointer, 0, Math.toIntExact(JPyRustBridge.refLength(pointer)))));
+        return NDArray.fromNpy(read(0, Math.toIntExact(length())));
     }
 
     /** Copies {@code count} elements, starting at {@code start} in row-major order, as a one-dimensional array. */
@@ -70,8 +114,7 @@ public final class ArrayRef implements AutoCloseable {
             throw new IndexOutOfBoundsException("range " + start + "+" + count + " of " + size() + " elements");
         }
         int itemSize = dtype().itemSize();
-        byte[] bytes = use(pointer -> JPyRustBridge.refRead(
-                pointer, header.dataOffset() + (long) start * itemSize, Math.multiplyExact(count, itemSize)));
+        byte[] bytes = read(header.dataOffset() + (long) start * itemSize, Math.multiplyExact(count, itemSize));
         return NDArray.wrap(dtype(), ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN), count);
     }
 
@@ -82,6 +125,9 @@ public final class ArrayRef implements AutoCloseable {
     }
 
     <T> T use(LongFunction<T> action) {
+        if (buffer == null) {
+            throw new IllegalArgumentException("This ArrayRef belongs to a remote bridge");
+        }
         long pointer = buffer.acquire();
         try {
             return action.apply(pointer);
