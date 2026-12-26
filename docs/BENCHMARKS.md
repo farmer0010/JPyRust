@@ -124,6 +124,24 @@ benchmarks/jrm-e1/target/release/jrm-e1 agent --root . --python $PY --listen 127
 benchmarks/jrm-e1/target/release/jrm-e1 client --connect 127.0.0.1:7071           # TCP, add --gap-us 10000 for gaps
 ```
 
+## Through an SSH tunnel to a Linux server (experiment E2)
+
+`benchmarks/jrm-e2` follows the GPU server guide step by step against a Linux container standing in for the server: the 4.1.2 JAR from Maven Central, `agent --workers 2` with its token in a file, the guide's SSH tunnel, and a client on the Mac using `remote(...)`. Every reply was checked against what was sent.
+
+Docker Desktop 29.2.1 on the Apple M5 (Linux 6.12 arm64 VM, 10 CPUs), 2026-12-26; the second column adds 5 ms of delay to every packet the container sends (`tc netem`):
+
+| | No added delay | +5 ms |
+| --- | --- | --- |
+| ECHO 16 B, p50 | 0.36 ms | 7.9 ms |
+| ECHO 64 KB, p50 | 1.0 ms | 8.9 ms |
+| ECHO 1 MB, p50 | 11.4 ms | 17.3 ms |
+| Five `DOUBLE` calls on a 4 MB array, sending it each time | 215–392 ms | 258–266 ms |
+| The same five as `put`, `callRef` ×5, `fetch` | 51–69 ms | 143–156 ms |
+
+* Through the tunnel a call costs about ten times what it does over plain loopback (0.36 ms against 0.035 ms for 16 bytes): the bytes pass SSH's encryption and Docker Desktop's virtual network.
+* With delay, the round trips decide: a 16-byte call takes 7.9 ms, more than the 5 ms added, so every call that can be avoided counts.
+* Keeping the array on the server was 4–6× faster without delay and 1.7–1.8× with it. The chain still makes seven round trips (one per call), which is what the delay adds to; the bytes version moves 40 MB instead of 8 MB.
+
 ## What this does and does not show
 
 * **Shown:** for in-machine calls, shared memory plus a pipe beats HTTP over loopback at every payload size measured, and `workers(n)` turns CPU-bound Python into multi-core throughput without a separate service.
