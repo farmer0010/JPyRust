@@ -29,6 +29,14 @@ The fix is published together with a GitHub security advisory (and a CVE where i
 
 Every GitHub release after 3.5.1 carries two CycloneDX SBOMs: `jpyrust-<version>-java.cdx.json` for the Java API (it has no runtime dependencies) and `jpyrust-<version>-native.cdx.json` for the Rust crates compiled into the bundled native libraries. The Python packages a worker installs are pinned in [`requirements.txt`](../requirements.txt) and [`python-core/extras/`](../python-core/extras), checked weekly against OSV.
 
+Releases after 4.0.0 also carry a signed SLSA build provenance, `jpyrust-<version>.intoto.jsonl`, for every file of the GitHub release: it records that the tag's build workflow in this repository produced them. Check a downloaded file with the GitHub CLI:
+
+```bash
+gh attestation verify jpyrust-4.0.1.jar -R farmer0010/JPyRust
+```
+
+The JAR on Maven Central is built by the same job but is not one of the attested files; it is signed with the project's PGP key, as Central requires.
+
 ## Areas of particular interest
 
 - Shared memory between the JVM and the Python daemon (access control, especially on Windows)

@@ -1,6 +1,7 @@
 # Changelog
 
 * **Unreleased**
+    * **Security:** Each GitHub release carries a signed SLSA build provenance (`jpyrust-<version>.intoto.jsonl`) for its JAR, native libraries and SBOMs, made by `actions/attest-build-provenance` in the tag build. `gh attestation verify <file> -R farmer0010/JPyRust` checks a download ([SECURITY.md](SECURITY.md)).
     * **Docs:** BENCHMARKS.md shows that calls 10 ms apart take about ten times longer than calls back to back on an Apple M5 (16 bytes: 144 µs instead of 13.9 µs at p50), and gives the first measurement for workers on another machine: through a TCP agent over loopback a 16-byte call took 27.1 µs and 1 MB 186.4 µs at p50 (`benchmarks/jrm-e1`, an experiment with no public API).
 
 * **v4.0.0**
