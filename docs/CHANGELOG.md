@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Fix:** A remote call or stream no longer waits forever when the agent stops answering without closing the connection, such as a server that lost power or a stalled SSH tunnel: after the bridge's task timeout plus 5 s it fails with `WorkerTimeoutException`. Remote connections also turn on TCP keepalive.
+
 * **v4.1.0**
     * **Feature (experimental):** Workers can run on another machine. `java -jar jpyrust.jar agent` prepares Python on a GPU server and serves its workers on 127.0.0.1:7070 with a token, and `remote("127.0.0.1:7070", token)` makes a bridge send its calls there, through an SSH tunnel for encryption. `call` and `callStream` work with the same exceptions, and closing a stream early stops it on the agent. `put` and `callRef` keep arrays on the agent, so a chain of calls sends only its input and what `fetch` reads; the agent frees them when the client's connections are gone. The Spring Boot starter takes `jpyrust.remote`, `jpyrust.remote-token` and `jpyrust.spin-wait`. Over loopback a 16-byte call took 34.8 µs. See [Remote workers](API.md#remote-workers-experimental).
     * **Feature:** `put` and `callRef` take arrays up to 2 GB instead of 256 MB (on Linux, at most half of the free space in `/dev/shm`). After one result over 256 MB, the worker's next `callRef` writes into shared memory of that size instead of a file; for a 300 MB array on an Apple M5 a call took 140–147 ms instead of 184 ms. Buffers over 256 MB are freed on close instead of kept for reuse.
