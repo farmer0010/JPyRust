@@ -31,6 +31,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `python(Path interpreter)` | downloaded CPython | Builds the venv from an existing interpreter (`--system-site-packages`) instead of downloading one. Overrides `pythonVersion`. |
 | `workers(int count)` | 1 | Number of Python processes. Calls from different threads run in parallel, one per process. |
 | `threads(int count)` | 1 | Calls each worker process runs at the same time, on that many Python threads sharing the process's modules and models. `workers(2).threads(4)` takes up to 8 calls at once in 2 processes. See [Threads in a worker](#threads-in-a-worker). |
+| `spinWait(Duration window)` | 0 (off) | How long the caller, the bridge's reader thread and the worker keep checking for the next message before they sleep, up to 10 ms. Cuts a small call from about 12 to 7.5 µs on an Apple M5 when calls follow each other closely. Linux and macOS only, and only with `threads(1)`. See [Spin waiting](#spin-waiting). |
 | `devices(String... devices)` | none | One worker per entry, each pinned to a device: `"cuda:N"` sets `CUDA_VISIBLE_DEVICES=N` for that worker (the task always sees `cuda:0`), `"mps"` runs on the Apple Silicon GPU (repeat it for several workers sharing that GPU), `"cpu"` hides every GPU. Replaces `workers(n)`; the later of the two calls wins. |
 | `torch(String build)` | `"default"` | Which torch build pip installs when the requirements include `torch`: `"default"` (PyPI), `"cpu"`, a CUDA build such as `"cu121"`, a ROCm build such as `"rocm6.2"`, or `"auto"` (the newest CUDA build the NVIDIA driver supports and that is published for the pinned torch version; `cpu` without an NVIDIA GPU; `default` on macOS). A change rebuilds the venv. |
 | `timeouts(Duration startup, Duration task)` | 600 s, 300 s | Startup covers interpreter start and module import (model loading). A task that exceeds its timeout kills the worker. |
@@ -51,6 +52,21 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 * Task code runs concurrently, so module-level state it changes needs a lock.
 * A crash or timeout restarts the whole process: calls running on its other threads fail with `WorkerCrashedException`, and the next calls start a new process.
 * Each thread has its own shared-memory buffers, and streams on different threads are independent.
+
+## Spin waiting
+
+Without it, about half of a 16-byte call is the operating system putting threads to sleep and waking them: the worker waiting for the request, the bridge's thread reading the worker's reply, and the calling thread waiting for that ([breakdown](BENCHMARKS.md#where-a-16-byte-call-spends-its-time)). `spinWait(Duration.ofNanos(50_000))` makes all three keep checking for 50 µs before they sleep:
+
+| Payload | p50 off | p50 50 µs | p99 off | p99 50 µs |
+| --- | --- | --- | --- | --- |
+| 16 B | 11.9 µs | 7.5 µs | 20.8 µs | 13.0 µs |
+| 64 KB | 18.4 µs | 12.9 µs | 25.8 µs | 21.4 µs |
+| 1 MB | 82.9 µs | 80.4 µs | 108.9 µs | 98–173 µs |
+
+* It helps only when the next call arrives within the window, as in a loop of small calls. A task that takes milliseconds gains nothing worth measuring, and the threads sleep as before once the window passes, so an idle bridge uses no CPU.
+* While a call is running, the caller and the reader thread each keep a core busy for up to the window, and the worker does after each reply.
+* All three have to spin. Spinning only in the caller or only in the worker made a 16-byte call slower (14.2 and 13.7 µs), because a sleeping thread then wakes a spinning one, which costs more than waking a sleeping one.
+* It does nothing on Windows or with `threads(n)` above 1, where requests pass through a queue inside the worker.
 
 ## Calling tasks
 
@@ -339,6 +355,7 @@ Every setting that depends on the machine can be set when the application starts
 | `jpyrust.devices` (comma-separated) | `JPYRUST_DEVICES` | `devices(...)` |
 | `jpyrust.workers` | `JPYRUST_WORKERS` | `workers(...)` |
 | `jpyrust.threads` | `JPYRUST_THREADS` | `threads(...)` |
+| `jpyrust.spin-wait-micros` | `JPYRUST_SPIN_WAIT_MICROS` | `spinWait(...)`, in microseconds |
 | `jpyrust.llm-backend` | `JPYRUST_LLM_BACKEND` | `llmBackend(...)` |
 
 ```bash

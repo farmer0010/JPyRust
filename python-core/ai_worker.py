@@ -437,9 +437,45 @@ class StdinInbox:
         return command if lane_id.startswith("@") else lane_id
 
 
+class SpinningStdinInbox:
+    def __init__(self, spin_seconds):
+        import select
+        self._select = select.select
+        self._spin = spin_seconds
+        self._fd = sys.stdin.fileno()
+        os.set_blocking(self._fd, False)
+        self._pending = b""
+
+    def _read_line(self):
+        while True:
+            newline = self._pending.find(b"\n")
+            if newline >= 0:
+                line, self._pending = self._pending[:newline], self._pending[newline + 1:]
+                return line.decode("utf-8")
+            deadline = time.perf_counter() + self._spin
+            while True:
+                try:
+                    chunk = os.read(self._fd, 65536)
+                    break
+                except BlockingIOError:
+                    if time.perf_counter() >= deadline:
+                        self._select([self._fd], [], [])
+            if not chunk:
+                return None
+            self._pending += chunk
+
+    def get(self):
+        line = self._read_line()
+        if line is None:
+            return None
+        lane_id, _, command = line.strip().partition(" ")
+        return command if lane_id.startswith("@") else lane_id
+
+
 def single_lane_loop():
     _lane.id = "0"
-    _lane.inbox = StdinInbox()
+    spin_us = int(os.environ.get("JPYRUST_WORKER_SPIN_US", "0") or 0)
+    _lane.inbox = SpinningStdinInbox(spin_us / 1e6) if spin_us > 0 else StdinInbox()
     while True:
         line = _lane.inbox.get()
         if line is None or line.upper() == "EXIT":

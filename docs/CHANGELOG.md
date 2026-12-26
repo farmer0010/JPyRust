@@ -1,6 +1,7 @@
 # Changelog
 
 * **Unreleased**
+    * **Feature:** `spinWait(Duration)` (`jpyrust.spin-wait-micros`) makes the calling thread, the bridge's reader thread and the worker keep checking for the next message for that long before they sleep. With 50 µs a 16-byte call took 7.5 µs at p50 instead of 11.9 µs on an Apple M5, and an idle bridge still uses no CPU. Off by default; Linux and macOS with `threads(1)` only. See [Spin waiting](API.md#spin-waiting).
     * **Security:** Each GitHub release carries a signed SLSA build provenance (`jpyrust-<version>.intoto.jsonl`) for its JAR, native libraries and SBOMs, made by `actions/attest-build-provenance` in the tag build. `gh attestation verify <file> -R farmer0010/JPyRust` checks a download ([SECURITY.md](SECURITY.md)).
 
 * **v4.0.0**

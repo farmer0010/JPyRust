@@ -886,3 +886,23 @@ def test_error_line_keeps_the_last_five_frames(worker):
     except RuntimeError as e:
         line = worker.error_line(e)
     assert line.count(" in deep") == 5 and " in test_error_line_keeps" not in line, line
+
+
+def test_spinning_inbox_joins_split_lines_and_waits_past_the_spin(worker, monkeypatch):
+    import threading
+
+    read_end, write_end = os.pipe()
+    monkeypatch.setattr(sys, "stdin", os.fdopen(read_end, "r"))
+    inbox = worker.SpinningStdinInbox(50e-6)
+    os.write(write_end, b"@0 EXECUTE A 1 x\n@0 EXEC")
+
+    def finish():
+        time.sleep(0.1)
+        os.write(write_end, b"UTE B 2 y\n")
+        time.sleep(0.1)
+        os.close(write_end)
+
+    threading.Thread(target=finish).start()
+    assert inbox.get() == "EXECUTE A 1 x"
+    assert inbox.get() == "EXECUTE B 2 y"
+    assert inbox.get() is None

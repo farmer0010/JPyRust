@@ -83,7 +83,7 @@ Apple M5, macOS 26.6, OpenJDK 17.0.18, CPython 3.12.16, 20,000 samples after 2,0
 | **Total** | J | **11.4** | **11.4** |
 
 * The Python driver stands in for the Rust bridge in S, A and B, so its own write and read cost is counted there and the last row is the difference between the two drivers plus JNI. The parts are differences of medians and add up to the measured total by construction.
-* The wake-up share means a worker that polls for the next request instead of blocking could save about 5 µs per call, at the price of one busy core per lane. That is the first thing to try before a remote transport (see issue #172).
+* The wake-up share is what [`spinWait`](API.md#spin-waiting) removes: with a 50 µs window the same JMH case measured 7.5, 7.5 and 7.8 µs at p50 in three runs on 2026-12-26, against 11.9 µs without it. Spinning in the caller alone or the worker alone made it slower (14.2 and 13.7 µs).
 
 ```bash
 PY=~/.jpyrust/cache/cpython-3.12.16+20261110-aarch64-apple-darwin-install_only/python/bin/python3
