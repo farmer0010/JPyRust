@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest minor release (3.5.x today) receives security fixes, as a patch release. Older versions get none; upgrade to the latest release.
+Only the latest minor release (4.0.x today) receives security fixes, as a patch release. Older versions get none; upgrade to the latest release.
 
 ## Reporting a vulnerability
 
