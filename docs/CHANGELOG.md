@@ -1,6 +1,6 @@
 # Changelog
 
-* **Unreleased**
+* **v4.1.1**
     * **Fix:** A remote call or stream no longer waits forever when the agent stops answering without closing the connection, such as a server that lost power or a stalled SSH tunnel: after the bridge's task timeout plus 5 s it fails with `WorkerTimeoutException`. Remote connections also turn on TCP keepalive.
     * **Security:** The Dockerfiles pin their base images by digest (Dependabot now updates them), and CI installs the Python test dependencies from `python-core/tests/requirements.txt` with `--require-hashes`. SECURITY.md links the private report form directly.
     * **Docs:** The guide walks through running workers on a GPU server: starting the agent with a token kept in a file, under tmux or systemd, an SSH tunnel with keepalive options, the client and Spring Boot settings, and what the common errors mean.

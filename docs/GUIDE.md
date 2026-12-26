@@ -40,7 +40,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.farmer0010.JPyRust:JPyRust:v4.1.0")
+    implementation("com.github.farmer0010.JPyRust:JPyRust:v4.1.1")
 }
 ```
 
@@ -165,7 +165,7 @@ The first `initialize()` downloads CPython and installs the requirements with pi
 ```dockerfile
 FROM eclipse-temurin:21-jre
 RUN useradd --create-home app
-ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.0/jpyrust-4.1.0.jar /opt/jpyrust.jar
+ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.1/jpyrust-4.1.1.jar /opt/jpyrust.jar
 USER app
 RUN java -jar /opt/jpyrust.jar setup --instance app --extras ml
 COPY --chown=app app.jar /app/app.jar
@@ -187,10 +187,10 @@ Remote workers (experimental) let the application run on your laptop or an ordin
 **1. On the GPU server**, with Java 17 or later, put your task modules in a directory (here `tasks/`) and start the agent. Keep the token in a file only you can read:
 
 ```bash
-curl -fLO https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.0/jpyrust-4.1.0.jar
+curl -fLO https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.1/jpyrust-4.1.1.jar
 umask 077 && openssl rand -hex 24 > ~/.jpyrust-agent-token
 JPYRUST_AGENT_TOKEN=$(cat ~/.jpyrust-agent-token) \
-  java -jar jpyrust-4.1.0.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
+  java -jar jpyrust-4.1.1.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
 ```
 
 The first start downloads Python and installs the packages, as `setup` does; it prints `Agent listening on /127.0.0.1:7070` when it is ready. Run it inside `tmux` so it survives the SSH session, or as a systemd service:
@@ -201,7 +201,7 @@ The first start downloads Python and installs the packages, as `setup` does; it 
 User=you
 WorkingDirectory=/home/you/app
 EnvironmentFile=/home/you/.jpyrust-agent.env
-ExecStart=/usr/bin/java -jar /home/you/app/jpyrust-4.1.0.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
+ExecStart=/usr/bin/java -jar /home/you/app/jpyrust-4.1.1.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
 Restart=on-failure
 
 [Install]

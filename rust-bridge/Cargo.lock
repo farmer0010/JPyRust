@@ -114,7 +114,7 @@ dependencies = [
 
 [[package]]
 name = "jpyrust"
-version = "4.1.0"
+version = "4.1.1"
 dependencies = [
  "jni",
  "libc",
