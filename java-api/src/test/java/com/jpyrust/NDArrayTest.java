@@ -124,6 +124,14 @@ public class NDArrayTest {
         assertThrows(JPyRustException.class, () -> NDArray.fromNpy(npy("{" + " ".repeat(10_001) + "}", 0)));
         assertArrayEquals(new float[] {1.5f},
                 NDArray.fromNpy(npy("{'descr': '<f4', 'fortran_order': False, 'shape':  (1,), }", 4, 1.5f)).toFloatArray());
+        assertThrows(JPyRustException.class, () -> NDArray.fromNpy(
+                npy("{'descr': '<f4', 'fortran_order': False, 'shape': (65536, 65536, 65536, 65536), }", 0)));
+        assertThrows(JPyRustException.class, () -> NDArray.fromNpy(
+                npy("{'descr': '<f4', 'fortran_order': False, 'shape': (-1, -1), }", 4, 1f)));
+        assertThrows(JPyRustException.class, () -> NDArray.fromNpy(
+                npy("{'descr': '<f4', 'fortran_order': False, 'shape': (3x,), }", 12, 1f, 2f, 3f)));
+        assertThrows(JPyRustException.class,
+                () -> NDArray.fromNpy(new byte[] {(byte) 0x93, 'N', 'U', 'M', 'P', 'Y', 2, 0, 0, 0}));
     }
 
     private static byte[] npy(String dict, int dataBytes, float... values) {
