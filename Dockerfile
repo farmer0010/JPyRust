@@ -12,7 +12,7 @@ WORKDIR /app/demo-web
 RUN gradle clean build -x test --no-daemon
 
 # Stage 2: Run
-FROM eclipse-temurin:17-jre@sha256:7b3f930567d8ba7b2abb76dda6a57a4ee8d626e561358e59913dd10a86284acf
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
 WORKDIR /app
 
 # Copy the built jar from builder stage
