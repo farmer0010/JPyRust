@@ -59,7 +59,7 @@ public final class NDArray {
     private static final byte[] MAGIC = {(byte) 0x93, 'N', 'U', 'M', 'P', 'Y'};
     private static final Pattern DESCR = Pattern.compile("'descr':\\s*'([^']+)'");
     private static final Pattern FORTRAN = Pattern.compile("'fortran_order':\\s*(True|False)");
-    private static final Pattern SHAPE = Pattern.compile("'shape':\\s*\\(([^)]*)\\)");
+    private static final int MAX_HEADER_BYTES = 10_000;
 
     private final DType dtype;
     private final int[] shape;
@@ -165,12 +165,15 @@ public final class NDArray {
         ByteBuffer header = ByteBuffer.wrap(npy).order(ByteOrder.LITTLE_ENDIAN);
         int headerLength = major == 1 ? Short.toUnsignedInt(header.getShort(8)) : header.getInt(8);
         int headerStart = major == 1 ? 10 : 12;
+        if (headerLength < 0 || headerLength > MAX_HEADER_BYTES || headerStart + headerLength > npy.length) {
+            throw new JPyRustException("Malformed .npy header: " + headerLength + " bytes");
+        }
         String dict = new String(npy, headerStart, headerLength, StandardCharsets.ISO_8859_1);
         DType dtype = DType.fromDescr(group(DESCR, dict));
         if (group(FORTRAN, dict).equals("True")) {
             throw new JPyRustException("Fortran-ordered arrays are not supported; use numpy.ascontiguousarray");
         }
-        int[] shape = Arrays.stream(group(SHAPE, dict).split(","))
+        int[] shape = Arrays.stream(shapeOf(dict).split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .mapToInt(Integer::parseInt)
@@ -368,6 +371,16 @@ public final class NDArray {
             tuple.append(shape[i]);
         }
         return tuple.append(')').toString();
+    }
+
+    private static String shapeOf(String dict) {
+        int key = dict.indexOf("'shape':");
+        int open = key < 0 ? -1 : dict.indexOf('(', key);
+        int close = open < 0 ? -1 : dict.indexOf(')', open);
+        if (close < 0 || !dict.substring(key + "'shape':".length(), open).isBlank()) {
+            throw new JPyRustException("Malformed .npy header: " + dict.trim());
+        }
+        return dict.substring(open + 1, close);
     }
 
     private static String group(Pattern pattern, String dict) {
