@@ -1,0 +1,7 @@
+numpy==2.4.6
+opencv-python-headless==5.1.0.95
+pandas==3.1.2
+transformers==5.27.1
+pyarrow
+polars
+pytest

@@ -8,7 +8,7 @@ Only the latest minor release (4.1.x today) receives security fixes, as a patch 
 
 Please do not open a public issue for security problems.
 
-Report privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**.
+Report privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**, or go straight to <https://github.com/farmer0010/JPyRust/security/advisories/new>.
 
 Please include the affected version, platform (OS and architecture), and steps to reproduce.
 

@@ -2,6 +2,7 @@
 
 * **Unreleased**
     * **수정:** 에이전트가 연결을 닫지 않은 채 응답을 멈추면(서버 전원이 꺼지거나 SSH 터널이 멈춘 경우) 원격 호출과 스트림이 영원히 기다리던 문제를 고쳤습니다. 이제 브리지의 작업 시간 제한에 5초를 더한 시간이 지나면 `WorkerTimeoutException`으로 실패합니다. 원격 연결은 TCP keepalive도 켭니다.
+    * **보안:** Dockerfile의 베이스 이미지를 digest로 고정하고(Dependabot이 갱신), CI는 Python 테스트 의존성을 `python-core/tests/requirements.txt`에서 `--require-hashes`로 설치합니다. SECURITY.md에서 비공개 보고 양식으로 바로 연결합니다.
 
 * **v4.1.0**
     * **기능(실험):** 워커를 다른 머신에서 돌릴 수 있습니다. GPU 서버에서 `java -jar jpyrust.jar agent`가 Python을 준비하고 토큰과 함께 127.0.0.1:7070에서 워커를 제공하며, `remote("127.0.0.1:7070", token)`을 설정한 브리지는 호출을 그쪽으로 보냅니다. 암호화는 SSH 터널이 맡습니다. `call`과 `callStream`이 같은 예외와 함께 동작하고, 스트림을 일찍 닫으면 에이전트에서도 멈춥니다. `put`과 `callRef`는 배열을 에이전트에 남겨 두므로 이어지는 호출은 입력과 `fetch`로 읽는 만큼만 보내며, 클라이언트의 연결이 모두 끊기면 에이전트가 해제합니다. Spring Boot 스타터는 `jpyrust.remote`, `jpyrust.remote-token`, `jpyrust.spin-wait`을 받습니다. 루프백에서 16바이트 호출이 34.8µs였습니다. [Remote workers](API.md#remote-workers-experimental) 참고.

@@ -320,7 +320,7 @@ jobs:
         python-version: '3.12'
 
     - name: Install test dependencies
-      run: pip install numpy opencv-python-headless pytest pyarrow pandas polars "$(grep "^transformers==" python-core/extras/llm.txt)"
+      run: pip install --require-hashes -r python-core/tests/requirements.txt
 
     - name: Run pytest
       run: pytest python-core/tests -q
