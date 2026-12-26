@@ -3,9 +3,12 @@ package com.jpyrust.spring;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jpyrust.JPyRustBridge;
+import com.jpyrust.RemoteAgent;
 import com.jpyrust.Task;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
@@ -70,6 +73,34 @@ class JPyRustAutoConfigurationTest {
                     assertThat(context.getBean("jpyRustHealthIndicator", HealthIndicator.class).health().getStatus())
                             .isEqualTo(Status.UP);
                 });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "JPYRUST_PROVISION_TEST", matches = "true")
+    void sendsCallsToAnAgentWhenRemoteIsSet(@TempDir(cleanup = CleanupMode.NEVER) Path dir) throws Exception {
+        Path tasks = Files.createDirectories(dir.resolve("tasks"));
+        Files.writeString(tasks.resolve("echo_tasks.py"),
+                "from jpyrust import task\n\n\n@task(\"ECHO\")\ndef echo(data, args):\n    return data\n");
+        String token = "spring-remote-token-0123456789";
+        try (JPyRustBridge local = new JPyRustBridge("spring-agent").moduleDir(tasks)) {
+            local.initialize(dir.resolve("work").toString());
+            try (RemoteAgent agent = RemoteAgent.start(local,
+                    new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), token)) {
+                runner.withPropertyValues(
+                                "jpyrust.instance-id=spring-remote",
+                                "jpyrust.remote=127.0.0.1:" + agent.address().getPort(),
+                                "jpyrust.remote-token=" + token)
+                        .run(context -> {
+                            JPyRustTemplate template = context.getBean(JPyRustTemplate.class);
+                            assertThat(template.call("ECHO", "over the agent")).isEqualTo("over the agent");
+                            try (var chunks = template.callStream("ECHO", "streamed")) {
+                                assertThat(chunks.toList()).containsExactly("streamed");
+                            }
+                            assertThat(context.getBean("jpyRustHealthIndicator", HealthIndicator.class).health()
+                                    .getStatus()).isEqualTo(Status.UP);
+                        });
+            }
+        }
     }
 
     interface Echo {

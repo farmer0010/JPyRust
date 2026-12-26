@@ -28,6 +28,9 @@ public class JPyRustProperties {
     private String llmModel = "";
     private String llmBackend = "transformers";
     private String embeddingModel = "";
+    private Duration spinWait = Duration.ZERO;
+    private String remote;
+    private String remoteToken;
 
     public String getInstanceId() {
         return instanceId;
@@ -179,5 +182,29 @@ public class JPyRustProperties {
 
     public void setEmbeddingModel(String embeddingModel) {
         this.embeddingModel = embeddingModel;
+    }
+
+    public Duration getSpinWait() {
+        return spinWait;
+    }
+
+    public void setSpinWait(Duration spinWait) {
+        this.spinWait = spinWait;
+    }
+
+    public String getRemote() {
+        return remote;
+    }
+
+    public void setRemote(String remote) {
+        this.remote = remote;
+    }
+
+    public String getRemoteToken() {
+        return remoteToken;
+    }
+
+    public void setRemoteToken(String remoteToken) {
+        this.remoteToken = remoteToken;
     }
 }

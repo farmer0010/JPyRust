@@ -31,6 +31,7 @@ public class JPyRustAutoConfiguration {
                 .pythonVersion(properties.getPythonVersion())
                 .workers(properties.getWorkers())
                 .threads(properties.getThreads())
+                .spinWait(properties.getSpinWait())
                 .timeouts(properties.getStartupTimeout(), properties.getTaskTimeout())
                 .model(properties.getModel(), properties.getConfidence())
                 .whisperModel(properties.getWhisperModel())
@@ -49,6 +50,9 @@ public class JPyRustAutoConfiguration {
             bridge.python(properties.getPython());
         }
         properties.getModuleDirs().forEach(bridge::moduleDir);
+        if (properties.getRemote() != null) {
+            bridge.remote(properties.getRemote(), properties.getRemoteToken());
+        }
         if (properties.getWorkDir() != null) {
             bridge.initialize(properties.getWorkDir());
         } else {

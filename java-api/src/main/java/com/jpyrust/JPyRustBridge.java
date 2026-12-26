@@ -535,6 +535,9 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     public Stream<byte[]> callStream(String taskName, byte[] input, String args) {
         requireSingleLine(args);
         Tracing.Span span = Tracing.start(taskName);
+        if (remoteAddress != null) {
+            return remoteStream(taskName, input, args, span);
+        }
         JPyRustBridge worker;
         try {
             worker = startStream(taskName, Tracing.args(args, span), input);
@@ -547,9 +550,28 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
                 false).onClose(chunks::cancel);
     }
 
+    private Stream<byte[]> remoteStream(String taskName, byte[] input, String args, Tracing.Span span) {
+        RemoteWorkers.Chunks chunks;
+        lifecycleLock.readLock().lock();
+        try {
+            String metadata = Tracing.args(args, span);
+            requireCommandFields(taskName, metadata);
+            if (!initialized) {
+                throw new IllegalStateException("JPyRustBridge is not initialized or already closed");
+            }
+            chunks = remote.stream(taskName, metadata, input, span::end);
+        } catch (RuntimeException e) {
+            span.end(e);
+            throw e;
+        } finally {
+            lifecycleLock.readLock().unlock();
+        }
+        return StreamSupport.stream(Spliterators.spliteratorUnknownSize(chunks, Spliterator.ORDERED | Spliterator.NONNULL),
+                false).onClose(chunks::cancel);
+    }
+
     private JPyRustBridge startStream(String taskName, String args, byte[] input) {
         requireCommandFields(taskName, args);
-        requireLocal("callStream");
         lifecycleLock.readLock().lock();
         try {
             if (!initialized) {

@@ -11,8 +11,10 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Iterator;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 public final class RemoteAgent implements AutoCloseable {
 
@@ -82,27 +84,28 @@ public final class RemoteAgent implements AutoCloseable {
             }
             socket.setSoTimeout(0);
             while (true) {
-                String task;
-                try {
-                    task = RemoteProtocol.readText(in, RemoteProtocol.MAX_TEXT_BYTES);
-                } catch (IOException e) {
+                int op = in.read();
+                if (op < 0) {
                     return;
                 }
+                if (op != RemoteProtocol.CALL && op != RemoteProtocol.STREAM) {
+                    throw new IOException("Unknown request " + op);
+                }
+                String task = RemoteProtocol.readText(in, RemoteProtocol.MAX_TEXT_BYTES);
                 String metadata = RemoteProtocol.readText(in, RemoteProtocol.MAX_TEXT_BYTES);
                 byte[] input = RemoteProtocol.readBytes(in, Integer.MAX_VALUE - 8);
+                if (op == RemoteProtocol.STREAM) {
+                    stream(task, metadata, input, out);
+                    continue;
+                }
                 byte[] output;
                 try {
                     output = bridge.invokeTask(task, java.util.UUID.randomUUID().toString(), metadata, input);
                 } catch (RuntimeException e) {
-                    out.writeByte(RemoteProtocol.kindOf(e));
-                    RemoteProtocol.writeText(out, String.valueOf(e.getMessage()));
-                    out.flush();
+                    RemoteProtocol.writeError(out, e);
                     continue;
                 }
-                out.writeByte(RemoteProtocol.OK);
-                out.writeInt(output.length);
-                out.write(output);
-                out.flush();
+                RemoteProtocol.writeBytes(out, RemoteProtocol.OK, output);
             }
         } catch (SocketException e) {
             if (!server.isClosed()) {
@@ -113,6 +116,34 @@ public final class RemoteAgent implements AutoCloseable {
         } finally {
             connections.remove(socket);
         }
+    }
+
+    private void stream(String task, String metadata, byte[] input, DataOutputStream out) throws IOException {
+        Stream<byte[]> chunks;
+        try {
+            chunks = bridge.callStream(task, input, metadata);
+        } catch (RuntimeException e) {
+            RemoteProtocol.writeError(out, e);
+            return;
+        }
+        try (chunks) {
+            Iterator<byte[]> iterator = chunks.iterator();
+            while (true) {
+                byte[] chunk;
+                try {
+                    if (!iterator.hasNext()) {
+                        break;
+                    }
+                    chunk = iterator.next();
+                } catch (RuntimeException e) {
+                    RemoteProtocol.writeError(out, e);
+                    return;
+                }
+                RemoteProtocol.writeBytes(out, RemoteProtocol.CHUNK, chunk);
+            }
+        }
+        out.writeByte(RemoteProtocol.END);
+        out.flush();
     }
 
     private boolean accepted(DataInputStream in, DataOutputStream out) throws IOException {

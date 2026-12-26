@@ -90,7 +90,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("detector").remote("127.0.0.1:7070
 ```
 
 * The agent listens on 127.0.0.1 unless `--bind` says otherwise, and the connection is not encrypted: SSH does the encryption and the login, and the token keeps other users of the server out of the port. The agent compares the token in constant time, reads nothing larger than 1 KB before it, and checks task names and arguments again itself.
-* `call` (bytes, text, `NDArray` and typed calls) works. `callStream`, `put` and `callRef` throw `UnsupportedOperationException` for now, and settings such as `workers` or `extras` belong on the agent.
+* `call` and `callStream` work, with bytes, text, `NDArray` and typed calls. Closing a stream before its end stops it on the agent, as locally. `put` and `callRef` throw `UnsupportedOperationException` for now, and settings such as `workers` or `extras` belong on the agent.
 * Errors arrive as the same exceptions: a Python error is a `TaskFailedException` with the same message, and a crashed or timed-out worker on the server is a `WorkerCrashedException` or `WorkerTimeoutException`. A lost connection fails the call in progress with `WorkerCrashedException`; the next call connects again.
 * Over loopback on an Apple M5, through the agent and back: 16 bytes 34.8 µs, 64 KB 62.3 µs and 1 MB 293.8 µs at p50, against 11.9, 18.4 and 82.9 µs for a local bridge. A real network adds its round trip and the time to send the bytes (1 MB is about 0.8 ms each way at 10 Gb/s), so send the GPU server small inputs where you can.
 
@@ -470,6 +470,8 @@ jpyrust:
 | `jpyrust.llm-model` | none | `llmModel(...)` |
 | `jpyrust.llm-backend` | `transformers` | `llmBackend(...)` |
 | `jpyrust.embedding-model` | none | `embeddingModel(...)` |
+| `jpyrust.spin-wait` | `0` | `spinWait(Duration)` |
+| `jpyrust.remote`, `jpyrust.remote-token` | none | `remote(...)` |
 
 Inject `JPyRustTemplate` for `call(...)` and `callAsync(...)`. With Micrometer on the classpath every call records the timer `jpyrust.calls` (tags `task`, `outcome`), and with Actuator `/actuator/health` gets a `jpyRust` component that sends `STATUS` to a worker.
 

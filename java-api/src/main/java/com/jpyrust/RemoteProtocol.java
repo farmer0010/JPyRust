@@ -12,6 +12,9 @@ final class RemoteProtocol {
     static final int MAX_TOKEN_BYTES = 1024;
     static final int MAX_TEXT_BYTES = 1 << 20;
 
+    static final byte CALL = 1;
+    static final byte STREAM = 2;
+
     static final byte OK = 0;
     static final byte TASK_FAILED = 1;
     static final byte GPU_OUT_OF_MEMORY = 2;
@@ -19,6 +22,8 @@ final class RemoteProtocol {
     static final byte WORKER_TIMEOUT = 4;
     static final byte INVALID_ARGUMENT = 5;
     static final byte FAILED = 6;
+    static final byte CHUNK = 16;
+    static final byte END = 17;
 
     private RemoteProtocol() {
     }
@@ -31,6 +36,19 @@ final class RemoteProtocol {
 
     static String readText(DataInputStream in, int limit) throws IOException {
         return new String(readBytes(in, limit), StandardCharsets.UTF_8);
+    }
+
+    static void writeError(DataOutputStream out, RuntimeException e) throws IOException {
+        out.writeByte(kindOf(e));
+        writeText(out, String.valueOf(e.getMessage()));
+        out.flush();
+    }
+
+    static void writeBytes(DataOutputStream out, byte kind, byte[] bytes) throws IOException {
+        out.writeByte(kind);
+        out.writeInt(bytes.length);
+        out.write(bytes);
+        out.flush();
     }
 
     static byte[] readBytes(DataInputStream in, int limit) throws IOException {
