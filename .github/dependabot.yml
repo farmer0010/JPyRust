@@ -9,6 +9,7 @@ updates:
     directories:
       - /
       - /examples/spring-boot
+      - /benchmarks/jrm-e2
     schedule:
       interval: monthly
     ignore:
