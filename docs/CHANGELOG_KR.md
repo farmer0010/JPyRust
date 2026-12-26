@@ -2,6 +2,7 @@
 
 * **Unreleased**
     * **수정:** 에이전트가 연결을 닫지 않은 채 응답을 멈추면(서버 전원이 꺼지거나 SSH 터널이 멈춘 경우) 원격 호출과 스트림이 영원히 기다리던 문제를 고쳤습니다. 이제 브리지의 작업 시간 제한에 5초를 더한 시간이 지나면 `WorkerTimeoutException`으로 실패합니다. 원격 연결은 TCP keepalive도 켭니다.
+    * **보안:** Dockerfile의 베이스 이미지를 digest로 고정하고(Dependabot이 갱신), CI는 Python 테스트 의존성을 `python-core/tests/requirements.txt`에서 `--require-hashes`로 설치합니다. SECURITY.md에서 비공개 보고 양식으로 바로 연결합니다.
     * **문서:** 가이드에 GPU 서버에서 워커를 돌리는 과정을 넣었습니다. 파일에 보관한 토큰으로 에이전트를 tmux나 systemd로 띄우는 법, keepalive 옵션을 넣은 SSH 터널, 클라이언트와 Spring Boot 설정, 자주 나는 오류의 뜻을 다룹니다.
 
 * **v4.1.0**

@@ -5,6 +5,13 @@ updates:
     schedule:
       interval: weekly
 
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /examples/spring-boot
+    schedule:
+      interval: monthly
+
   - package-ecosystem: cargo
     directory: /rust-bridge
     schedule:
@@ -23,6 +30,7 @@ updates:
     directories:
       - /
       - /python-core/extras
+      - /python-core/tests
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
