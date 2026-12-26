@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **문서:** BENCHMARKS.md에 Apple M5에서 10ms 간격으로 부르면 연달아 부를 때보다 약 10배 느리다는 측정을 넣었습니다(16바이트 p50 13.9µs → 144µs). 다른 머신의 워커를 위한 첫 측정도 넣었습니다. TCP 에이전트를 루프백으로 거치면 16바이트 27.1µs, 1MB 186.4µs(p50)입니다(`benchmarks/jrm-e1`, 공개 API 없는 실험).
+
 * **v4.0.0**
     * **호환성 변경:** 기본 Python이 CPython 3.11에서 3.12로 바뀝니다(`pythonVersion`, `jpyrust.python-version`). 업그레이드 뒤 첫 `initialize()`에서 인스턴스마다 3.12를 내려받고 venv를 다시 만들며, 작업 코드는 3.12에서 돕니다. 3.12에서는 `distutils`, `imp`, `asynchat`, `asyncore`, `smtpd`가 빠졌습니다. 3.11을 계속 쓰려면 `pythonVersion("3.11")`을 설정하세요. 3.11도 같은 고정 버전으로 계속 지원합니다. [4.0.0으로 옮기기](COMPATIBILITY.md#migrating-to-400)를 보세요.
     * **기능(실험):** `put(NDArray)`와 `callRef(task, ArrayRef, args)`가 배열을 호출 사이에 공유 메모리에 남겨 두고 `ArrayRef`를 돌려줍니다. 이어지는 호출은 배열을 매번 복사하지 않고 핸들만 넘깁니다. 모든 워커가 같은 메모리를 읽고 워커가 재시작돼도 남으며, `fetch`로 전체나 일부를 Java로 복사합니다. 배열 하나는 256MB까지이고 API는 바뀔 수 있습니다.

@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Docs:** BENCHMARKS.md shows that calls 10 ms apart take about ten times longer than calls back to back on an Apple M5 (16 bytes: 144 µs instead of 13.9 µs at p50), and gives the first measurement for workers on another machine: through a TCP agent over loopback a 16-byte call took 27.1 µs and 1 MB 186.4 µs at p50 (`benchmarks/jrm-e1`, an experiment with no public API).
+
 * **v4.0.0**
     * **Breaking:** The default Python is CPython 3.12 instead of 3.11 (`pythonVersion`, `jpyrust.python-version`). Each instance downloads 3.12 and rebuilds its venv on the first `initialize()` after the upgrade, and task code runs on 3.12, which removed `distutils`, `imp`, `asynchat`, `asyncore` and `smtpd`. Set `pythonVersion("3.11")` to keep 3.11, which stays supported with the same pins. See [Migrating to 4.0.0](COMPATIBILITY.md#migrating-to-400).
     * **Feature (experimental):** `put(NDArray)` and `callRef(task, ArrayRef, args)` keep arrays in shared memory between calls and return an `ArrayRef`, so a chain of calls passes handles instead of copying the array each time. Any worker reads the same memory, it survives worker restarts, and `fetch` copies all or part of it to Java. Arrays are limited to 256 MB. The API may change.
