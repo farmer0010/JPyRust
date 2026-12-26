@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Docs:** BENCHMARKS.md has a run of the GPU server guide against a Linux container through an SSH tunnel (`benchmarks/jrm-e2`): a 16-byte call took 0.36 ms, and 7.9 ms with 5 ms of added network delay; five calls on a 4 MB array were 4–6× faster with `put`/`callRef` than sending the array each time, and 1.7–1.8× with the delay.
+
 * **v4.1.2**
     * **Fix:** `NDArray.fromNpy` (and so results read back from a remote agent) throws `JPyRustException` for every malformed header. A non-numeric shape threw `NumberFormatException`, a version 2 header shorter than 12 bytes `IndexOutOfBoundsException`, negative dimensions were accepted, and a shape whose element count overflowed 64 bits wrapped around and could pass the size check. Found by a new Jazzer fuzz test, which also runs for five minutes in a weekly workflow.
     * **Dependencies:** The `vision` extra pins ultralytics 8.4.254 instead of 8.4.250. The OpenTelemetry API the library compiles against is 1.69.1 (applications still bring their own), and the examples use Spring Boot 4.2.1 and Spring AI 2.1.1.

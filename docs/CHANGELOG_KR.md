@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **문서:** BENCHMARKS.md에 GPU 서버 가이드를 SSH 터널로 Linux 컨테이너에 따라 해 본 측정을 넣었습니다(`benchmarks/jrm-e2`). 16바이트 호출이 0.36ms, 네트워크 지연을 5ms 더하면 7.9ms였고, 4MB 배열에 다섯 번 호출할 때 `put`/`callRef`가 매번 배열을 보내는 것보다 4~6배, 지연이 있을 때 1.7~1.8배 빨랐습니다.
+
 * **v4.1.2**
     * **수정:** `NDArray.fromNpy`(원격 에이전트에서 받은 결과를 읽을 때도 씀)가 잘못된 헤더에 모두 `JPyRustException`을 던집니다. 숫자가 아닌 shape는 `NumberFormatException`을, 12바이트보다 짧은 버전 2 헤더는 `IndexOutOfBoundsException`을 그대로 냈고, 음수 차원은 받아들였으며, 원소 수가 64비트를 넘는 shape는 값이 돌아 크기 검사를 통과할 수 있었습니다. 새 Jazzer 퍼즈 테스트가 찾았고, 이 테스트는 매주 워크플로에서 5분씩 돕니다.
     * **의존성:** `vision` extra는 ultralytics 8.4.250 대신 8.4.254를 고정합니다. 라이브러리가 컴파일에 쓰는 OpenTelemetry API는 1.69.1이고(애플리케이션은 여전히 자기 것을 씁니다), 예제는 Spring Boot 4.2.1과 Spring AI 2.1.1을 씁니다.
