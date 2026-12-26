@@ -12,9 +12,10 @@ SSH="ssh -i key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/n
 
 $SSH 'mkdir -p app/tasks && cd app && curl -fsSLO https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.2/jpyrust-4.1.2.jar && umask 077 && openssl rand -hex 24 > ~/.jpyrust-agent-token'
 docker cp e2_tasks.py jpr-gpu:/home/you/app/tasks/ && docker exec jpr-gpu chown -R you:you /home/you/app/tasks
-$SSH 'cd app && JPYRUST_AGENT_TOKEN=$(cat ~/.jpyrust-agent-token) nohup java -jar jpyrust-4.1.2.jar agent --instance detector --module-dir tasks --workers 2 > agent.log 2>&1 < /dev/null &'
+# in a second terminal (or tmux): this command keeps running as long as the agent does
+$SSH 'cd app && JPYRUST_AGENT_TOKEN=$(cat ~/.jpyrust-agent-token) java -jar jpyrust-4.1.2.jar agent --instance detector --module-dir tasks --workers 2'
 
-$SSH -N -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -L 7075:127.0.0.1:7070 &
+$SSH -f -N -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -L 7075:127.0.0.1:7070
 curl -fsSLO https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.2/jpyrust-4.1.2.jar
 JPYRUST_REMOTE_TOKEN=$($SSH cat .jpyrust-agent-token) java -cp jpyrust-4.1.2.jar E2Client.java nodelay
 
