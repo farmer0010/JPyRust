@@ -72,18 +72,25 @@ type LaneSenders = Arc<Mutex<Option<HashMap<u32, Sender<String>>>>>;
 
 struct DaemonProcess {
     child: Mutex<Child>,
+    spin: Duration,
     stdin: Mutex<Option<BufWriter<ChildStdin>>>,
     lanes: LaneSenders,
 }
 
 impl DaemonProcess {
-    fn start(mut child: Child) -> Result<(Arc<DaemonProcess>, Receiver<String>), Failure> {
+    fn start(mut child: Child, spin: Duration) -> Result<(Arc<DaemonProcess>, Receiver<String>), Failure> {
         let stdin = child.stdin.take().ok_or("Failed to capture stdin")?;
         let stdout = child.stdout.take().ok_or("Failed to capture stdout")?;
         let lanes: LaneSenders = Arc::new(Mutex::new(Some(HashMap::new())));
         let (control_tx, control_rx) = mpsc::channel();
         let routes = lanes.clone();
         std::thread::spawn(move || {
+            #[cfg(unix)]
+            if !spin.is_zero() {
+                spin_read_lines(stdout, spin, |line| route(&routes, &control_tx, line.trim()));
+                *lock(&routes) = None;
+                return;
+            }
             let mut reader = BufReader::new(stdout);
             let mut line = String::new();
             loop {
@@ -95,7 +102,7 @@ impl DaemonProcess {
             }
             *lock(&routes) = None;
         });
-        let process = DaemonProcess { child: Mutex::new(child), stdin: Mutex::new(Some(BufWriter::new(stdin))), lanes };
+        let process = DaemonProcess { child: Mutex::new(child), spin, stdin: Mutex::new(Some(BufWriter::new(stdin))), lanes };
         Ok((Arc::new(process), control_rx))
     }
 
@@ -162,8 +169,64 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn wait_for_line<F: Fn(&str) -> bool>(lines: &Receiver<String>, timeout: Duration, accept: F) -> Result<String, DaemonError> {
+#[cfg(unix)]
+fn spin_read_lines<F: FnMut(&str)>(stdout: std::process::ChildStdout, spin: Duration, mut on_line: F) {
+    use std::os::fd::AsRawFd;
+    let fd = stdout.as_raw_fd();
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+    }
+    let mut pending: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 65536];
+    loop {
+        while let Some(newline) = pending.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = pending.drain(..=newline).collect();
+            on_line(&String::from_utf8_lossy(&line));
+        }
+        let spin_until = Instant::now() + spin;
+        let read = loop {
+            let n = unsafe { libc::read(fd, chunk.as_mut_ptr().cast(), chunk.len()) };
+            if n >= 0 {
+                break n as usize;
+            }
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            if err.kind() != std::io::ErrorKind::WouldBlock {
+                return;
+            }
+            if Instant::now() < spin_until {
+                std::hint::spin_loop();
+            } else {
+                let mut poll = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+                unsafe { libc::poll(&mut poll, 1, -1) };
+            }
+        };
+        if read == 0 {
+            return;
+        }
+        pending.extend_from_slice(&chunk[..read]);
+    }
+}
+
+fn wait_for_line<F: Fn(&str) -> bool>(
+    lines: &Receiver<String>,
+    timeout: Duration,
+    spin: Duration,
+    accept: F,
+) -> Result<String, DaemonError> {
     let deadline = Instant::now() + timeout;
+    let spin_until = Instant::now() + spin;
+    while Instant::now() < spin_until {
+        match lines.try_recv() {
+            Ok(line) if accept(&line) => return Ok(line),
+            Ok(_) => {}
+            Err(mpsc::TryRecvError::Empty) => std::hint::spin_loop(),
+            Err(mpsc::TryRecvError::Disconnected) => return Err(DaemonError::Broken("Python daemon closed".to_string())),
+        }
+    }
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         match lines.recv_timeout(remaining) {
@@ -315,6 +378,7 @@ struct BridgeState {
     whisper_model_path: String,
     startup_timeout: Duration,
     task_timeout: Duration,
+    spin: Duration,
     device: String,
 }
 
@@ -395,6 +459,9 @@ impl BridgeState {
             child_cmd.env("JPYRUST_DEVICE", &self.device);
             child_cmd.env("CUDA_VISIBLE_DEVICES", self.device.strip_prefix("cuda:").unwrap_or(""));
         }
+        if !self.spin.is_zero() {
+            child_cmd.env("JPYRUST_WORKER_SPIN_US", self.spin.as_micros().to_string());
+        }
 
         let child = child_cmd
             .stdin(Stdio::piped())
@@ -402,9 +469,9 @@ impl BridgeState {
             .stderr(Stdio::inherit())
             .spawn()
             .map_err(|e| format!("Failed to spawn Python daemon: {}", e))?;
-        let (process, control) = DaemonProcess::start(child)?;
+        let (process, control) = DaemonProcess::start(child, self.spin)?;
 
-        wait_for_line(&control, self.startup_timeout, |line| line == "READY")
+        wait_for_line(&control, self.startup_timeout, Duration::ZERO, |line| line == "READY")
             .map_err(|e| match e {
                 DaemonError::Timeout(msg) => Failure { class: WORKER_TIMEOUT, message: format!("Python daemon did not become READY: {}", msg) },
                 DaemonError::Task(msg) | DaemonError::Broken(msg) => Failure { class: WORKER_CRASHED, message: format!("Python daemon did not become READY: {}", msg) },
@@ -462,7 +529,7 @@ impl BridgeState {
 
     fn read_stream_line(&self, session: &mut Session, task_type: &str) -> Result<String, DaemonError> {
         let lane = session.daemon.as_ref().ok_or_else(|| DaemonError::Broken("Python daemon is not running".to_string()))?;
-        let result = wait_for_line(&lane.lines, self.task_timeout, |line| {
+        let result = wait_for_line(&lane.lines, self.task_timeout, lane.process.spin, |line| {
                 line.starts_with("CHUNK") || line == "END" || line.starts_with("ERROR")
             })
             .map_err(|e| match e {
@@ -622,7 +689,9 @@ impl BridgeState {
         let command = format!("EXECUTE {} {} {}\n", task_type, request_id, metadata);
         lane.process.send(lane.id, &command).map_err(|e| DaemonError::Broken(e.to_string()))?;
 
-        let response = wait_for_line(&lane.lines, timeout, |line| line.starts_with("DONE") || line.starts_with("ERROR"))
+        let response = wait_for_line(&lane.lines, timeout, lane.process.spin, |line| {
+                line.starts_with("DONE") || line.starts_with("ERROR")
+            })
             .map_err(|e| match e {
                 DaemonError::Timeout(msg) => DaemonError::Timeout(format!("{} (task {}, restarting daemon)", msg, task_type)),
                 DaemonError::Broken(msg) => DaemonError::Broken(format!("{} (task {}, restarting daemon)", msg, task_type)),
@@ -996,6 +1065,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
     whisper_model: JString<'local>,
     startup_timeout_ms: jlong,
     task_timeout_ms: jlong,
+    spin_micros: jlong,
     device: JString<'local>,
     same_process_as: JObject<'local>,
 ) {
@@ -1038,6 +1108,7 @@ pub extern "system" fn Java_com_jpyrust_JPyRustBridge_initNative<'local>(
             whisper_model_path: whisper_model_str,
             startup_timeout: millis(startup_timeout_ms),
             task_timeout: millis(task_timeout_ms),
+            spin: if cfg!(unix) { Duration::from_micros(spin_micros.max(0) as u64) } else { Duration::ZERO },
             device: device_str,
         });
 
@@ -1597,6 +1668,11 @@ mod tests {
 
     #[cfg(unix)]
     fn spawn_fake_daemon(script: &str) -> (Lane, Receiver<String>) {
+        spawn_fake_daemon_spinning(script, Duration::ZERO)
+    }
+
+    #[cfg(unix)]
+    fn spawn_fake_daemon_spinning(script: &str, spin: Duration) -> (Lane, Receiver<String>) {
         let child = Command::new("sh")
             .arg("-c")
             .arg(script)
@@ -1604,7 +1680,7 @@ mod tests {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let (process, control) = DaemonProcess::start(child).ok().unwrap();
+        let (process, control) = DaemonProcess::start(child, spin).ok().unwrap();
         let lines = process.attach(0);
         (Lane { id: 0, process, lines }, control)
     }
@@ -1613,7 +1689,7 @@ mod tests {
     #[test]
     fn wait_for_line_skips_noise_until_match() {
         let (_lane, control) = spawn_fake_daemon("echo noise; echo READY; sleep 5");
-        let line = wait_for_line(&control, Duration::from_secs(5), |l| l == "READY").unwrap();
+        let line = wait_for_line(&control, Duration::from_secs(5), Duration::ZERO, |l| l == "READY").unwrap();
         assert_eq!(line, "READY");
     }
 
@@ -1622,7 +1698,7 @@ mod tests {
     fn wait_for_line_times_out_on_silent_daemon() {
         let (lane, _control) = spawn_fake_daemon("sleep 5");
         let started = Instant::now();
-        match wait_for_line(&lane.lines, Duration::from_millis(200), |_| true) {
+        match wait_for_line(&lane.lines, Duration::from_millis(200), Duration::ZERO, |_| true) {
             Err(DaemonError::Timeout(msg)) => assert!(msg.contains("Timed out")),
             other => panic!("expected timeout, got {:?}", other),
         }
@@ -1633,7 +1709,21 @@ mod tests {
     #[test]
     fn wait_for_line_reports_closed_daemon() {
         let (lane, _control) = spawn_fake_daemon("exit 0");
-        match wait_for_line(&lane.lines, Duration::from_secs(5), |_| true) {
+        match wait_for_line(&lane.lines, Duration::from_secs(5), Duration::ZERO, |_| true) {
+            Err(DaemonError::Broken(msg)) => assert_eq!(msg, "Python daemon closed"),
+            other => panic!("expected closed daemon, got {:?}", other),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spinning_reader_joins_split_lines_and_wakes_after_idle() {
+        let spin = Duration::from_micros(50);
+        let (lane, _control) =
+            spawn_fake_daemon_spinning("printf '@0 DO'; sleep 0.05; echo 'NE 1'; sleep 0.2; echo '@0 DONE 2'", spin);
+        assert_eq!(wait_for_line(&lane.lines, Duration::from_secs(5), spin, |_| true).unwrap(), "DONE 1");
+        assert_eq!(wait_for_line(&lane.lines, Duration::from_secs(5), spin, |_| true).unwrap(), "DONE 2");
+        match wait_for_line(&lane.lines, Duration::from_secs(5), spin, |_| true) {
             Err(DaemonError::Broken(msg)) => assert_eq!(msg, "Python daemon closed"),
             other => panic!("expected closed daemon, got {:?}", other),
         }
@@ -1716,8 +1806,8 @@ mod tests {
         let other = Lane { id: 1, lines: lane.process.attach(1), process: lane.process.clone() };
         lane.process.send(0, "EXECUTE A r0 x\n").unwrap();
         other.process.send(1, "EXECUTE B r1 x\n").unwrap();
-        assert_eq!(wait_for_line(&other.lines, Duration::from_secs(5), |_| true).unwrap(), "DONE 1");
-        assert_eq!(wait_for_line(&lane.lines, Duration::from_secs(5), |_| true).unwrap(), "DONE 0");
+        assert_eq!(wait_for_line(&other.lines, Duration::from_secs(5), Duration::ZERO, |_| true).unwrap(), "DONE 1");
+        assert_eq!(wait_for_line(&lane.lines, Duration::from_secs(5), Duration::ZERO, |_| true).unwrap(), "DONE 0");
     }
 
     #[cfg(unix)]

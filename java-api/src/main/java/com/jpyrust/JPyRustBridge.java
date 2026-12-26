@@ -71,6 +71,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     private Duration taskTimeout = Duration.ofSeconds(300);
     private int workerCount = 1;
     private int threadCount = 1;
+    private Duration spinWait = Duration.ZERO;
     private final List<JPyRustBridge> extraWorkers = new ArrayList<>();
     private BlockingQueue<JPyRustBridge> idleWorkers;
     private ExecutorService asyncExecutor;
@@ -171,6 +172,15 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    public synchronized JPyRustBridge spinWait(Duration window) {
+        requireNotInitialized("spinWait");
+        if (window.isNegative() || window.compareTo(Duration.ofMillis(10)) > 0) {
+            throw new IllegalArgumentException("spinWait must be between 0 and 10 ms");
+        }
+        this.spinWait = window;
+        return this;
+    }
+
     public synchronized JPyRustBridge workers(int count) {
         requireNotInitialized("workers");
         if (count < 1) {
@@ -231,6 +241,8 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         override("jpyrust.workers", "JPYRUST_WORKERS").ifPresent(value -> workers(Integer.parseInt(value.trim())));
         override("jpyrust.llm-backend", "JPYRUST_LLM_BACKEND").ifPresent(this::llmBackend);
         override("jpyrust.threads", "JPYRUST_THREADS").ifPresent(value -> threads(Integer.parseInt(value.trim())));
+        override("jpyrust.spin-wait-micros", "JPYRUST_SPIN_WAIT_MICROS")
+                .ifPresent(value -> spinWait(Duration.ofNanos(Long.parseLong(value.trim()) * 1000)));
     }
 
     private static boolean isAppleSilicon() {
@@ -303,9 +315,10 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             try {
                 long startupMs = startupTimeout.toMillis();
                 long taskMs = taskTimeout.toMillis();
+                long spinMicros = threadCount == 1 ? spinWait.toNanos() / 1000 : 0;
                 int lanes = laneCount();
                 initNative(workDir, workDir, modelPath, confidence, memoryKey, whisperModelPath, startupMs, taskMs,
-                        deviceOf(0), null);
+                        spinMicros, deviceOf(0), null);
                 idleWorkers = new ArrayBlockingQueue<>(lanes);
                 idleWorkers.add(this);
                 for (int i = 1; i < lanes; i++) {
@@ -313,7 +326,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
                     JPyRustBridge sameProcess = i % threadCount == 0 ? null : lane(worker * threadCount);
                     JPyRustBridge lane = new JPyRustBridge(instanceId);
                     lane.initNative(workDir, workDir, modelPath, confidence, newMemoryKey(), whisperModelPath,
-                            startupMs, taskMs, deviceOf(worker), sameProcess);
+                            startupMs, taskMs, spinMicros, deviceOf(worker), sameProcess);
                     extraWorkers.add(lane);
                     idleWorkers.add(lane);
                 }
@@ -359,8 +372,8 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     private native void initNative(String workDir, String sourceScriptDir, String modelPath, float confidence,
-            String memoryKey, String whisperModelPath, long startupTimeoutMs, long taskTimeoutMs, String device,
-            JPyRustBridge sameProcessAs);
+            String memoryKey, String whisperModelPath, long startupTimeoutMs, long taskTimeoutMs, long spinMicros,
+            String device, JPyRustBridge sameProcessAs);
 
     private native void closeNative();
 
