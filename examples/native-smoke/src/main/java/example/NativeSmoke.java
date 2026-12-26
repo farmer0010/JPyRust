@@ -4,9 +4,12 @@ import com.jpyrust.ArrayRef;
 import com.jpyrust.GpuOutOfMemoryException;
 import com.jpyrust.JPyRustBridge;
 import com.jpyrust.NDArray;
+import com.jpyrust.RemoteAgent;
 import com.jpyrust.TaskFailedException;
 import com.jpyrust.WorkerCrashedException;
 import com.jpyrust.WorkerTimeoutException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
@@ -16,7 +19,7 @@ import java.util.stream.Stream;
 
 public class NativeSmoke {
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         JPyRustBridge python = new JPyRustBridge("native-smoke")
                 .requirements(Path.of("python/requirements.txt"))
                 .moduleDir(Path.of("python/tasks"))
@@ -30,6 +33,25 @@ public class NativeSmoke {
                  ArrayRef doubled = python.callRef("DOUBLE", input, "")) {
                 float[] values = doubled.fetch().toFloatArray();
                 check("ARRAYREF", Arrays.equals(values, new float[] {2, 4, 6}), "doubled " + Arrays.toString(values) + " in shared memory");
+            }
+
+            String token = "native-smoke-token-0123456789";
+            try (RemoteAgent agent = RemoteAgent.start(python, new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), token);
+                 JPyRustBridge remote = new JPyRustBridge("native-smoke-remote")
+                         .remote("127.0.0.1:" + agent.address().getPort(), token)) {
+                remote.initialize();
+                List<String> counted;
+                try (Stream<String> stream = remote.callStream("COUNT", "3")) {
+                    counted = stream.toList();
+                }
+                float[] doubled;
+                try (ArrayRef input = remote.put(NDArray.of(new float[] {1, 2}, 2));
+                     ArrayRef output = remote.callRef("DOUBLE", input, "")) {
+                    doubled = output.fetch().toFloatArray();
+                }
+                check("REMOTE", "over tcp".equals(remote.call("ECHO", "over tcp")) && counted.equals(List.of("0", "1", "2"))
+                        && Arrays.equals(doubled, new float[] {2, 4}), "call, stream " + counted + " and ref " + Arrays.toString(doubled)
+                        + " through an agent on port " + agent.address().getPort());
             }
 
             try (Stream<String> stream = python.callStream("COUNT", "5")) {
