@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **수정:** 에이전트가 연결을 닫지 않은 채 응답을 멈추면(서버 전원이 꺼지거나 SSH 터널이 멈춘 경우) 원격 호출과 스트림이 영원히 기다리던 문제를 고쳤습니다. 이제 브리지의 작업 시간 제한에 5초를 더한 시간이 지나면 `WorkerTimeoutException`으로 실패합니다. 원격 연결은 TCP keepalive도 켭니다.
+
 * **v4.1.0**
     * **기능(실험):** 워커를 다른 머신에서 돌릴 수 있습니다. GPU 서버에서 `java -jar jpyrust.jar agent`가 Python을 준비하고 토큰과 함께 127.0.0.1:7070에서 워커를 제공하며, `remote("127.0.0.1:7070", token)`을 설정한 브리지는 호출을 그쪽으로 보냅니다. 암호화는 SSH 터널이 맡습니다. `call`과 `callStream`이 같은 예외와 함께 동작하고, 스트림을 일찍 닫으면 에이전트에서도 멈춥니다. `put`과 `callRef`는 배열을 에이전트에 남겨 두므로 이어지는 호출은 입력과 `fetch`로 읽는 만큼만 보내며, 클라이언트의 연결이 모두 끊기면 에이전트가 해제합니다. Spring Boot 스타터는 `jpyrust.remote`, `jpyrust.remote-token`, `jpyrust.spin-wait`을 받습니다. 루프백에서 16바이트 호출이 34.8µs였습니다. [Remote workers](API.md#remote-workers-experimental) 참고.
     * **기능:** `put`과 `callRef`가 256MB가 아니라 2GB까지의 배열을 받습니다(Linux에서는 `/dev/shm` 여유 공간의 절반까지). 256MB가 넘는 결과가 한 번 나오면 그 워커의 다음 `callRef`는 파일 대신 그 크기의 공유 메모리에 씁니다. Apple M5에서 300MB 배열 호출이 184ms에서 140~147ms로 줄었습니다. 256MB가 넘는 버퍼는 재사용하려고 남겨 두지 않고 close할 때 해제합니다.

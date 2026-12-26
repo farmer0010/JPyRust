@@ -7,8 +7,10 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 import java.util.concurrent.ConcurrentLinkedDeque;
@@ -17,23 +19,26 @@ import java.util.function.Consumer;
 final class RemoteWorkers implements AutoCloseable {
 
     private static final int CONNECT_TIMEOUT_MS = 10_000;
+    private static final Duration REPLY_MARGIN = Duration.ofSeconds(5);
 
     private final InetSocketAddress address;
     private final byte[] token;
+    private final int replyTimeoutMs;
     private final long session = new SecureRandom().nextLong();
     private final ConcurrentLinkedDeque<Connection> idle = new ConcurrentLinkedDeque<>();
     private volatile boolean closed;
 
-    private RemoteWorkers(InetSocketAddress address, byte[] token) {
+    private RemoteWorkers(InetSocketAddress address, byte[] token, Duration taskTimeout) {
         this.address = address;
         this.token = token;
+        this.replyTimeoutMs = (int) Math.min(Integer.MAX_VALUE, taskTimeout.plus(REPLY_MARGIN).toMillis());
     }
 
-    static RemoteWorkers connect(String hostAndPort, String token) {
+    static RemoteWorkers connect(String hostAndPort, String token, Duration taskTimeout) {
         int colon = hostAndPort.lastIndexOf(':');
         InetSocketAddress address = new InetSocketAddress(hostAndPort.substring(0, colon),
                 Integer.parseInt(hostAndPort.substring(colon + 1)));
-        RemoteWorkers workers = new RemoteWorkers(address, token.getBytes(StandardCharsets.UTF_8));
+        RemoteWorkers workers = new RemoteWorkers(address, token.getBytes(StandardCharsets.UTF_8), taskTimeout);
         workers.idle.add(workers.open());
         return workers;
     }
@@ -48,7 +53,7 @@ final class RemoteWorkers implements AutoCloseable {
             payload = RemoteProtocol.readBytes(connection.in, Integer.MAX_VALUE - 8);
         } catch (IOException e) {
             connection.close();
-            throw new WorkerCrashedException("Lost the connection to the agent at " + address + " during " + task, e);
+            throw lost(task, e);
         }
         giveBack(connection);
         if (kind != RemoteProtocol.OK) {
@@ -63,7 +68,7 @@ final class RemoteWorkers implements AutoCloseable {
             send(connection, RemoteProtocol.STREAM, task, metadata, input);
         } catch (IOException e) {
             connection.close();
-            throw new WorkerCrashedException("Lost the connection to the agent at " + address + " during " + task, e);
+            throw lost(task, e);
         }
         return new Chunks(connection, task, done);
     }
@@ -137,10 +142,18 @@ final class RemoteWorkers implements AutoCloseable {
             result = reply.read(connection.in);
         } catch (IOException e) {
             connection.close();
-            throw new WorkerCrashedException("Lost the connection to the agent at " + address + " during " + what, e);
+            throw lost(what, e);
         }
         giveBack(connection);
         return result;
+    }
+
+    private RuntimeException lost(String what, IOException e) {
+        if (e instanceof SocketTimeoutException) {
+            return new WorkerTimeoutException("No reply from the agent at " + address + " within "
+                    + replyTimeoutMs / 1000 + " s during " + what, e);
+        }
+        return new WorkerCrashedException("Lost the connection to the agent at " + address + " during " + what, e);
     }
 
     private Connection borrow() {
@@ -191,8 +204,7 @@ final class RemoteWorkers implements AutoCloseable {
                 payload = kind == RemoteProtocol.END ? null : RemoteProtocol.readBytes(connection.in, Integer.MAX_VALUE - 8);
             } catch (IOException e) {
                 connection.close();
-                throw finish(new WorkerCrashedException("Lost the connection to the agent at " + address + " during "
-                        + task, e));
+                throw finish(lost(task, e));
             }
             if (kind == RemoteProtocol.CHUNK) {
                 pending = payload;
@@ -246,6 +258,7 @@ final class RemoteWorkers implements AutoCloseable {
         Socket socket = new Socket();
         try {
             socket.setTcpNoDelay(true);
+            socket.setKeepAlive(true);
             socket.connect(address, CONNECT_TIMEOUT_MS);
             Connection connection = new Connection(socket);
             connection.out.writeInt(RemoteProtocol.MAGIC);
@@ -261,7 +274,7 @@ final class RemoteWorkers implements AutoCloseable {
                 connection.close();
                 throw new JPyRustException(message);
             }
-            socket.setSoTimeout(0);
+            socket.setSoTimeout(replyTimeoutMs);
             return connection;
         } catch (IOException e) {
             try {
