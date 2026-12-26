@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.code_intelligence.jazzer.junit.FuzzTest;
 import java.util.Arrays;
+import org.junit.jupiter.api.condition.DisabledIf;
 
+@DisabledIf(value = "com.jpyrust.internal.NativeLoader#isMusl", disabledReason = "Jazzer's native agent needs glibc")
 class NDArrayFuzzTest {
 
     @FuzzTest(maxDuration = "60s")
