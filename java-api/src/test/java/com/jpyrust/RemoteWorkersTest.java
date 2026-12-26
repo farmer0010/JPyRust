@@ -148,6 +148,7 @@ public class RemoteWorkersTest {
             out.writeInt(RemoteProtocol.MAGIC);
             out.writeInt(RemoteProtocol.VERSION);
             RemoteProtocol.writeText(out, TOKEN);
+            out.writeLong(42);
             out.flush();
             assertEquals(RemoteProtocol.OK, in.readByte());
             out.writeByte(RemoteProtocol.CALL);
@@ -216,8 +217,49 @@ public class RemoteWorkersTest {
     }
 
     @Test
+    public void arrayRefsStayOnTheAgent() {
+        try (ArrayRef input = client.put(NDArray.of(new float[] {1, 2, 3, 4, 5, 6}, 2, 3));
+                ArrayRef doubled = client.callRef("DOUBLE", input, "");
+                ArrayRef quadrupled = client.callRef("DOUBLE", doubled, "")) {
+            assertArrayEquals(new int[] {2, 3}, quadrupled.shape());
+            assertEquals(NDArray.DType.FLOAT32, quadrupled.dtype());
+            assertArrayEquals(new float[] {4, 8, 12, 16, 20, 24}, quadrupled.fetch().toFloatArray());
+            assertArrayEquals(new float[] {12, 16}, quadrupled.fetch(2, 2).toFloatArray());
+            assertArrayEquals(new float[] {2, 4, 6, 8, 10, 12}, doubled.fetch().toFloatArray());
+        }
+    }
+
+    @Test
+    public void closedAndForeignRefsAreRejected() throws Exception {
+        ArrayRef closed = client.put(NDArray.of(new float[] {1}, 1));
+        closed.close();
+        IllegalArgumentException unknown = assertThrows(IllegalArgumentException.class, () -> client.callRef("DOUBLE", closed, ""));
+        assertTrue(unknown.getMessage().contains("Unknown array reference"), unknown.getMessage());
+        try (ArrayRef local = RemoteWorkersTest.local.put(NDArray.of(new float[] {1}, 1));
+                ArrayRef remote = client.put(NDArray.of(new float[] {1}, 1))) {
+            assertThrows(IllegalArgumentException.class, () -> client.callRef("DOUBLE", local, ""));
+            assertThrows(IllegalArgumentException.class, () -> RemoteWorkersTest.local.callRef("DOUBLE", remote, ""));
+        }
+    }
+
+    @Test
+    public void refsOfAClosedClientAreFreed() throws Exception {
+        int before = agent.heldReferences();
+        JPyRustBridge other = new JPyRustBridge("remote_other").remote(address(), TOKEN);
+        other.initialize();
+        ArrayRef kept = other.put(NDArray.of(new float[] {1, 2}, 2));
+        assertEquals(before + 1, agent.heldReferences());
+        other.close();
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (agent.heldReferences() != before && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        assertEquals(before, agent.heldReferences());
+        assertThrows(RuntimeException.class, kept::fetch);
+    }
+
+    @Test
     public void localOnlyFeaturesAndBadSettingsAreRejected() {
-        assertThrows(UnsupportedOperationException.class, () -> client.put(NDArray.of(new float[] {1}, 1)));
         assertThrows(IllegalArgumentException.class, () -> new JPyRustBridge("bad").remote("no-port", TOKEN));
         assertThrows(IllegalArgumentException.class, () -> new JPyRustBridge("bad").remote("127.0.0.1:1", ""));
         assertThrows(IllegalArgumentException.class,

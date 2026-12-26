@@ -515,9 +515,23 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
     }
 
-    private void requireLocal(String method) {
-        if (remoteAddress != null) {
-            throw new UnsupportedOperationException(method + " does not work with remote(...) yet; use call");
+    private ArrayRef remoteCallRef(String taskName, ArrayRef input, String args) {
+        Tracing.Span span = Tracing.start(taskName);
+        lifecycleLock.readLock().lock();
+        try {
+            String metadata = Tracing.args(args, span);
+            requireCommandFields(taskName, metadata);
+            if (!initialized) {
+                throw new IllegalStateException("JPyRustBridge is not initialized or already closed");
+            }
+            ArrayRef result = remote.callRef(taskName, metadata, input.remoteId(remote));
+            span.end(null);
+            return result;
+        } catch (RuntimeException e) {
+            span.end(e);
+            throw e;
+        } finally {
+            lifecycleLock.readLock().unlock();
         }
     }
 
@@ -744,11 +758,13 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     public ArrayRef put(NDArray input) {
         // macOS limits shared memory names to 31 characters.
         String name = "jpr_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 24);
-        requireLocal("put");
         lifecycleLock.readLock().lock();
         try {
             if (!initialized) {
                 throw new IllegalStateException("JPyRustBridge is not initialized or already closed");
+            }
+            if (remote != null) {
+                return remote.put(input.npyBytes());
             }
             return ArrayRef.adopt(PlatformThreads.call(() -> refCreate(name, input.npyBytes())), "put");
         } finally {
@@ -759,7 +775,9 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     /** Runs a task on a referenced array and leaves its result in shared memory. Experimental. */
     public ArrayRef callRef(String taskName, ArrayRef input, String args) {
         requireSingleLine(args);
-        requireLocal("callRef");
+        if (remoteAddress != null) {
+            return remoteCallRef(taskName, input, args);
+        }
         requireCommandFields(taskName, args);
         String requestId = java.util.UUID.randomUUID().toString();
         Tracing.Span span = Tracing.start(taskName);

@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 import java.util.concurrent.ConcurrentLinkedDeque;
@@ -19,6 +20,7 @@ final class RemoteWorkers implements AutoCloseable {
 
     private final InetSocketAddress address;
     private final byte[] token;
+    private final long session = new SecureRandom().nextLong();
     private final ConcurrentLinkedDeque<Connection> idle = new ConcurrentLinkedDeque<>();
     private volatile boolean closed;
 
@@ -64,6 +66,81 @@ final class RemoteWorkers implements AutoCloseable {
             throw new WorkerCrashedException("Lost the connection to the agent at " + address + " during " + task, e);
         }
         return new Chunks(connection, task, done);
+    }
+
+    ArrayRef put(byte[] npy) {
+        return exchange("put", out -> {
+            out.writeByte(RemoteProtocol.PUT);
+            out.writeInt(npy.length);
+            out.write(npy);
+        }, this::readRef);
+    }
+
+    ArrayRef callRef(String task, String metadata, long input) {
+        return exchange(task, out -> {
+            out.writeByte(RemoteProtocol.REF_CALL);
+            RemoteProtocol.writeText(out, task);
+            RemoteProtocol.writeText(out, metadata);
+            out.writeLong(input);
+        }, this::readRef);
+    }
+
+    byte[] read(long id, long offset, int length) {
+        return exchange("fetch", out -> {
+            out.writeByte(RemoteProtocol.READ);
+            out.writeLong(id);
+            out.writeLong(offset);
+            out.writeInt(length);
+        }, in -> RemoteProtocol.readBytes(in, Integer.MAX_VALUE - 8));
+    }
+
+    void free(long id) {
+        if (closed) {
+            return;
+        }
+        try {
+            exchange("close", out -> {
+                out.writeByte(RemoteProtocol.FREE);
+                out.writeLong(id);
+            }, in -> null);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private ArrayRef readRef(DataInputStream in) throws IOException {
+        long id = in.readLong();
+        long length = in.readLong();
+        byte[] header = RemoteProtocol.readBytes(in, RemoteProtocol.MAX_TEXT_BYTES);
+        return ArrayRef.remote(this, id, length, header);
+    }
+
+    private interface Request {
+        void write(DataOutputStream out) throws IOException;
+    }
+
+    private interface Reply<T> {
+        T read(DataInputStream in) throws IOException;
+    }
+
+    private <T> T exchange(String what, Request request, Reply<T> reply) {
+        Connection connection = borrow();
+        T result;
+        try {
+            request.write(connection.out);
+            connection.out.flush();
+            byte kind = connection.in.readByte();
+            if (kind != RemoteProtocol.OK) {
+                String message = RemoteProtocol.readText(connection.in, RemoteProtocol.MAX_TEXT_BYTES);
+                giveBack(connection);
+                throw RemoteProtocol.exceptionOf(kind, message);
+            }
+            result = reply.read(connection.in);
+        } catch (IOException e) {
+            connection.close();
+            throw new WorkerCrashedException("Lost the connection to the agent at " + address + " during " + what, e);
+        }
+        giveBack(connection);
+        return result;
     }
 
     private Connection borrow() {
@@ -175,6 +252,7 @@ final class RemoteWorkers implements AutoCloseable {
             connection.out.writeInt(RemoteProtocol.VERSION);
             connection.out.writeInt(token.length);
             connection.out.write(token);
+            connection.out.writeLong(session);
             connection.out.flush();
             socket.setSoTimeout(CONNECT_TIMEOUT_MS);
             byte reply = connection.in.readByte();

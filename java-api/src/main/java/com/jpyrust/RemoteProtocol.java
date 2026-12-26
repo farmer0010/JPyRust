@@ -14,6 +14,10 @@ final class RemoteProtocol {
 
     static final byte CALL = 1;
     static final byte STREAM = 2;
+    static final byte PUT = 3;
+    static final byte REF_CALL = 4;
+    static final byte READ = 5;
+    static final byte FREE = 6;
 
     static final byte OK = 0;
     static final byte TASK_FAILED = 1;
