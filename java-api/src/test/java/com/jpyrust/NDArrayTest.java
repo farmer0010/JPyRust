@@ -114,4 +114,26 @@ public class NDArrayTest {
         assertThrows(IllegalArgumentException.class, () -> NDArray.stack(List.of(first, NDArray.of(new float[] {1}, 1))));
         assertThrows(JPyRustException.class, () -> scalars.get(0).unstack());
     }
+
+    @Test
+    public void hostileHeadersAreRejectedQuickly() {
+        String repeated = "{'descr': '<f4', 'fortran_order': False, " + "'shape': (".repeat(900) + "}";
+        long started = System.nanoTime();
+        assertThrows(JPyRustException.class, () -> NDArray.fromNpy(npy(repeated, 0)));
+        assertTrue(System.nanoTime() - started < 1_000_000_000L);
+        assertThrows(JPyRustException.class, () -> NDArray.fromNpy(npy("{" + " ".repeat(10_001) + "}", 0)));
+        assertArrayEquals(new float[] {1.5f},
+                NDArray.fromNpy(npy("{'descr': '<f4', 'fortran_order': False, 'shape':  (1,), }", 4, 1.5f)).toFloatArray());
+    }
+
+    private static byte[] npy(String dict, int dataBytes, float... values) {
+        byte[] header = dict.getBytes(StandardCharsets.ISO_8859_1);
+        ByteBuffer npy = ByteBuffer.allocate(12 + header.length + dataBytes).order(ByteOrder.LITTLE_ENDIAN);
+        npy.put((byte) 0x93).put("NUMPY".getBytes(StandardCharsets.US_ASCII)).put((byte) 2).put((byte) 0);
+        npy.putInt(header.length).put(header);
+        for (float value : values) {
+            npy.putFloat(value);
+        }
+        return npy.array();
+    }
 }
