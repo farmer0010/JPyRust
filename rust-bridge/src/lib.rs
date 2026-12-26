@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 const INITIAL_SHM_SIZE: usize = 1024 * 1024;
 const MAX_SHM_SIZE: usize = 256 * 1024 * 1024;
+const MAX_REF_SIZE: usize = 2048 * 1024 * 1024;
 const INPUT_SHM_UNAVAILABLE: &str = "Input SHMEM read failed";
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 
@@ -222,9 +223,9 @@ impl RefBuffer {
         let mut buffer = match spares.take(length) {
             Some(buffer) => buffer,
             None => {
-                let capacity = length.max(INITIAL_SHM_SIZE).next_power_of_two();
-                if capacity > INITIAL_SHM_SIZE && capacity > shm_budget() {
-                    return Err(format!("No room for a {} byte array in shared memory (limit {} bytes)", length, shm_budget()).into());
+                let capacity = ref_capacity(length);
+                if capacity > INITIAL_SHM_SIZE && capacity > ref_budget() {
+                    return Err(format!("No room for a {} byte array in shared memory (limit {} bytes)", length, ref_budget()).into());
                 }
                 let shm = create_shmem_permissive(&name, capacity)?;
                 SharedBuffer { name, shm, capacity }
@@ -269,6 +270,9 @@ impl Spares {
     }
 
     fn put(&self, buffer: SharedBuffer) {
+        if buffer.capacity > MAX_SHM_SIZE {
+            return;
+        }
         let mut buffers = lock(&self.0);
         buffers.push(buffer);
         if buffers.len() > Self::MAX_BUFFERS {
@@ -290,6 +294,7 @@ struct Session {
     input: Option<SharedBuffer>,
     output: Option<SharedBuffer>,
     wanted_output: usize,
+    wanted_ref_output: usize,
     generation: u32,
     shm_disabled: bool,
     stream: Option<OpenStream>,
@@ -737,12 +742,20 @@ impl BridgeState {
         if session.stream.is_some() {
             return Err("A stream is open on this worker; close it before calling another task".into());
         }
-        if session.output.is_none() {
-            session.output = self.spares.take(session.wanted_output.max(INITIAL_SHM_SIZE));
+        let mut large = None;
+        if session.wanted_ref_output > MAX_SHM_SIZE && ref_capacity(session.wanted_ref_output) <= ref_budget() {
+            session.generation += 1;
+            let name = format!("{}_o{}", self.session_key, session.generation);
+            let capacity = ref_capacity(session.wanted_ref_output);
+            large = Some(SharedBuffer { shm: create_shmem_permissive(&name, capacity)?, name, capacity });
+        } else {
+            if session.output.is_none() {
+                session.output = self.spares.take(session.wanted_output.max(INITIAL_SHM_SIZE));
+            }
+            self.reserve_output(&mut session).map_err(ShmFailure::into_failure)?;
         }
-        self.reserve_output(&mut session).map_err(ShmFailure::into_failure)?;
         let (output_name, capacity) = {
-            let output = session.output.as_ref().unwrap();
+            let output = large.as_ref().or(session.output.as_ref()).unwrap();
             (output.name.clone(), output.capacity)
         };
         let command = format!("REF {} {} {} {} {}", input.shared().name, input.length, output_name, capacity, metadata);
@@ -757,6 +770,8 @@ impl BridgeState {
         if via_file {
             if length <= MAX_SHM_SIZE {
                 session.wanted_output = length;
+            } else {
+                session.wanted_ref_output = length;
             }
             let output_file = format!("{}/output_{}.dat", self.work_dir, request_id);
             let bytes = read_data_file(&output_file)
@@ -769,7 +784,11 @@ impl BridgeState {
         if length > capacity {
             return Err(format!("Output size {} bytes exceeds shared memory capacity {} bytes", length, capacity).into());
         }
-        Ok(RefBuffer::adopt(&self.spares, session.output.take().unwrap(), length))
+        let output = match large {
+            Some(buffer) => buffer,
+            None => session.output.take().unwrap(),
+        };
+        Ok(RefBuffer::adopt(&self.spares, output, length))
     }
 
     fn reserve_output(&self, session: &mut Session) -> Result<(), ShmFailure> {
@@ -848,20 +867,36 @@ impl ShmFailure {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn shm_budget() -> usize {
+    shm_budget_up_to(MAX_SHM_SIZE)
+}
+
+fn ref_budget() -> usize {
+    shm_budget_up_to(MAX_REF_SIZE)
+}
+
+fn ref_capacity(length: usize) -> usize {
+    if length <= MAX_SHM_SIZE {
+        length.max(INITIAL_SHM_SIZE).next_power_of_two()
+    } else {
+        length.div_ceil(INITIAL_SHM_SIZE) * INITIAL_SHM_SIZE
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn shm_budget_up_to(limit: usize) -> usize {
     let path = std::ffi::CString::new("/dev/shm").unwrap();
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(path.as_ptr(), &mut stat) } != 0 {
-        return MAX_SHM_SIZE;
+        return limit;
     }
     let available = stat.f_bavail as u64 * stat.f_frsize as u64;
-    (available / 2).min(MAX_SHM_SIZE as u64) as usize
+    (available / 2).min(limit as u64) as usize
 }
 
 #[cfg(not(target_os = "linux"))]
-fn shm_budget() -> usize {
-    MAX_SHM_SIZE
+fn shm_budget_up_to(limit: usize) -> usize {
+    limit
 }
 
 const GPU_OOM_PREFIX: &str = "ERROR GPU_OOM ";
@@ -1541,6 +1576,15 @@ mod tests {
         let raw = std::fs::read(&path).unwrap();
         assert_eq!(&raw[..4], &[0, 0, 1, 44]);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn large_ref_buffers_are_sized_to_the_megabyte() {
+        const MB: usize = 1024 * 1024;
+        assert_eq!(ref_capacity(10), MB);
+        assert_eq!(ref_capacity(3 * MB), 4 * MB);
+        assert_eq!(ref_capacity(256 * MB), 256 * MB);
+        assert_eq!(ref_capacity(300 * MB + 1), 301 * MB);
     }
 
     #[test]

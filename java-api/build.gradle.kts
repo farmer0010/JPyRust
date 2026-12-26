@@ -48,6 +48,7 @@ tasks.test {
     // One virtual-thread carrier makes a pinned carrier visible (VirtualThreadTest); Java 17 ignores these.
     jvmArgs("-Djdk.virtualThreadScheduler.parallelism=1", "-Djdk.virtualThreadScheduler.maxPoolSize=1")
     jvmArgs("--add-opens=java.base/java.nio=ALL-UNNAMED")
+    maxHeapSize = "2g"
     // -PtestJdk=21 runs the tests on that JDK (virtual threads need 21+); the classes still target 17.
     providers.gradleProperty("testJdk").orNull?.let { jdk ->
         javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(jdk.toInt())) })

@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **기능:** `put`과 `callRef`가 256MB가 아니라 2GB까지의 배열을 받습니다(Linux에서는 `/dev/shm` 여유 공간의 절반까지). 256MB가 넘는 결과가 한 번 나오면 그 워커의 다음 `callRef`는 파일 대신 그 크기의 공유 메모리에 씁니다. Apple M5에서 300MB 배열 호출이 184ms에서 140~147ms로 줄었습니다. 256MB가 넘는 버퍼는 재사용하려고 남겨 두지 않고 close할 때 해제합니다.
+
 * **v4.0.0**
     * **호환성 변경:** 기본 Python이 CPython 3.11에서 3.12로 바뀝니다(`pythonVersion`, `jpyrust.python-version`). 업그레이드 뒤 첫 `initialize()`에서 인스턴스마다 3.12를 내려받고 venv를 다시 만들며, 작업 코드는 3.12에서 돕니다. 3.12에서는 `distutils`, `imp`, `asynchat`, `asyncore`, `smtpd`가 빠졌습니다. 3.11을 계속 쓰려면 `pythonVersion("3.11")`을 설정하세요. 3.11도 같은 고정 버전으로 계속 지원합니다. [4.0.0으로 옮기기](COMPATIBILITY.md#migrating-to-400)를 보세요.
     * **기능(실험):** `put(NDArray)`와 `callRef(task, ArrayRef, args)`가 배열을 호출 사이에 공유 메모리에 남겨 두고 `ArrayRef`를 돌려줍니다. 이어지는 호출은 배열을 매번 복사하지 않고 핸들만 넘깁니다. 모든 워커가 같은 메모리를 읽고 워커가 재시작돼도 남으며, `fetch`로 전체나 일부를 Java로 복사합니다. 배열 하나는 256MB까지이고 API는 바뀔 수 있습니다.

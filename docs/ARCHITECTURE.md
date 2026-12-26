@@ -57,7 +57,7 @@ On Linux and macOS a killed JVM (`kill -9`, the OOM killer) runs no cleanup, so 
 
 `put` and `callRef` return an `ArrayRef`: a shared-memory buffer that Java owns, not a worker. `callRef` detaches the worker's output buffer after the task and hands it to the `ArrayRef`, so any worker can read it and it survives a worker crash. `close()` frees it once running calls have returned.
 
-A closed buffer goes to a list of at most four per bridge worker and is used for a later output, because new shared memory costs a zeroed page per 4 KB. A buffer is not reused when the reply said ` VIEWED` or the task failed, since Python may still read it. Arrays are limited to 256 MB.
+A closed buffer goes to a list of at most four per bridge worker and is used for a later output, because new shared memory costs a zeroed page per 4 KB. A buffer is not reused when the reply said ` VIEWED` or the task failed, since Python may still read it. Buffers over 256 MB are never kept: they are sized to the next megabyte instead of the next power of two and freed on close. An array can be up to 2 GB, or half of the free space in `/dev/shm` on Linux.
 
 ## 5. Data conversion in the worker
 
