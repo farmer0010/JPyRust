@@ -3,6 +3,7 @@ package com.jpyrust;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -98,6 +99,26 @@ public class ArrayRefTest {
         float[] values = new float[length];
         Arrays.fill(values, value);
         return values;
+    }
+
+    @Test
+    public void arraysOver256MbStayInSharedMemory() throws Exception {
+        Path shm = Path.of("/dev/shm");
+        assumeTrue(!Files.isDirectory(shm) || Files.getFileStore(shm).getUsableSpace() > (2L << 30));
+        int length = 300 * 1024 * 1024;
+        byte[] values = new byte[length];
+        values[0] = 1;
+        values[length - 1] = 3;
+        try (ArrayRef input = bridge.put(NDArray.ofUInt8(values, length))) {
+            values = null;
+            for (int round = 0; round < 2; round++) {
+                try (ArrayRef doubled = bridge.callRef("DOUBLE", input, "")) {
+                    assertEquals(length, doubled.size());
+                    assertArrayEquals(new byte[] {2, 0}, doubled.fetch(0, 2).toByteArray());
+                    assertArrayEquals(new byte[] {0, 6}, doubled.fetch(length - 2, 2).toByteArray());
+                }
+            }
+        }
     }
 
     @Test

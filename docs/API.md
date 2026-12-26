@@ -238,7 +238,7 @@ try (ArrayRef image = bridge.put(NDArray.ofUInt8(pixels, 480, 640, 3));
 * An `ArrayRef` never changes after it is created. Java owns it, not a worker, so every worker of the bridge reads the same memory and it survives a worker crash or restart.
 * `fetch()` copies the whole array to Java and `fetch(start, count)` a range of elements in row-major order; `shape()`, `dtype()` and `size()` read only the header.
 * `close()` frees the memory once calls that use it have returned; afterwards it can no longer be used. An `ArrayRef` that is never closed is freed when it is garbage-collected.
-* One array can be at most 256 MB. On Linux and macOS, memory left behind by a JVM that was killed is removed the next time a bridge starts.
+* One array can be up to 2 GB (on Linux, at most half of the free space in `/dev/shm`), since `put` and `fetch()` go through a Java `byte[]`; `fetch(start, count)` reads parts of a larger result. The first call whose result is over 256 MB passes it through a file, and the worker's later calls get shared memory of that size, made for each call. On Linux and macOS, memory left behind by a JVM that was killed is removed the next time a bridge starts.
 
 ## Batching
 
