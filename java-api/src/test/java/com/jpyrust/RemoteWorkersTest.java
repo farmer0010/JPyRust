@@ -1,0 +1,161 @@
+package com.jpyrust;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.CompletableFuture;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.CleanupMode;
+import org.junit.jupiter.api.io.TempDir;
+
+@EnabledIfEnvironmentVariable(named = "JPYRUST_PROVISION_TEST", matches = "true")
+public class RemoteWorkersTest {
+
+    private static final String TOKEN = "test-token-0123456789abcdef";
+    private static final String TASKS = String.join("\n",
+            "from jpyrust import task",
+            "",
+            "",
+            "@task(\"ECHO\")",
+            "def echo(data, args):",
+            "    return data",
+            "",
+            "",
+            "@task(\"DOUBLE\")",
+            "def double(x, args):",
+            "    return x * 2",
+            "",
+            "",
+            "@task(\"FAIL\")",
+            "def fail(data, args):",
+            "    raise ValueError(\"bad input\")",
+            "");
+
+    @TempDir(cleanup = CleanupMode.NEVER)
+    static Path dir;
+
+    static JPyRustBridge local;
+    static RemoteAgent agent;
+    static JPyRustBridge client;
+
+    @BeforeAll
+    static void start() throws Exception {
+        Path modules = Files.createDirectories(dir.resolve("tasks"));
+        Files.writeString(modules.resolve("remote_tasks.py"), TASKS);
+        local = new JPyRustBridge("remote_agent").moduleDir(modules).workers(2);
+        local.initialize(dir.resolve("work").toString());
+        agent = RemoteAgent.start(local, new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), TOKEN);
+        client = new JPyRustBridge("remote_client").remote(address(), TOKEN);
+        client.initialize();
+    }
+
+    @AfterAll
+    static void stop() throws Exception {
+        client.close();
+        agent.close();
+        local.close();
+    }
+
+    private static String address() {
+        return "127.0.0.1:" + agent.address().getPort();
+    }
+
+    @Test
+    public void callsRunOnTheAgentsWorkers() throws Exception {
+        Random random = new Random(3);
+        for (int size : new int[] {0, 16, 65_536, 1 << 20}) {
+            byte[] input = new byte[size];
+            random.nextBytes(input);
+            assertArrayEquals(input, client.call("ECHO", input, ""));
+        }
+        assertEquals("héllo", client.call("ECHO", "héllo"));
+        assertArrayEquals(new float[] {2, 4, 6}, client.call("DOUBLE", NDArray.of(new float[] {1, 2, 3}, 3), "").toFloatArray());
+        List<CompletableFuture<Void>> callers = new ArrayList<>();
+        for (int t = 0; t < 4; t++) {
+            int seed = t;
+            callers.add(CompletableFuture.runAsync(() -> {
+                Random own = new Random(seed);
+                for (int i = 0; i < 100; i++) {
+                    byte[] input = new byte[1 + own.nextInt(8192)];
+                    own.nextBytes(input);
+                    assertArrayEquals(input, client.call("ECHO", input, ""));
+                }
+            }));
+        }
+        CompletableFuture.allOf(callers.toArray(CompletableFuture[]::new)).get();
+    }
+
+    @Test
+    public void taskErrorsArriveAsTheSameExceptions() {
+        TaskFailedException failure = assertThrows(TaskFailedException.class, () -> client.call("FAIL", new byte[1], ""));
+        assertTrue(failure.getMessage().startsWith("ERROR ValueError: bad input"), failure.getMessage());
+        assertArrayEquals(new byte[] {7}, client.call("ECHO", new byte[] {7}, ""));
+    }
+
+    @Test
+    public void wrongTokenIsRefused() {
+        try (JPyRustBridge intruder = new JPyRustBridge("remote_intruder").remote(address(), "not-the-token-at-all")) {
+            JPyRustException refused = assertThrows(JPyRustException.class, intruder::initialize);
+            assertTrue(refused.getCause().getMessage().contains("wrong token"), refused.getCause().getMessage());
+        }
+    }
+
+    @Test
+    public void agentChecksTaskNamesItself() throws Exception {
+        try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), agent.address().getPort())) {
+            DataOutputStream out = new DataOutputStream(socket.getOutputStream());
+            DataInputStream in = new DataInputStream(socket.getInputStream());
+            out.writeInt(RemoteProtocol.MAGIC);
+            out.writeInt(RemoteProtocol.VERSION);
+            RemoteProtocol.writeText(out, TOKEN);
+            out.flush();
+            assertEquals(RemoteProtocol.OK, in.readByte());
+            RemoteProtocol.writeText(out, "ECHO r1 SHMEM x");
+            RemoteProtocol.writeText(out, "");
+            out.writeInt(0);
+            out.flush();
+            assertEquals(RemoteProtocol.INVALID_ARGUMENT, in.readByte());
+            String message = new String(RemoteProtocol.readBytes(in, 1 << 20), StandardCharsets.UTF_8);
+            assertTrue(message.contains("task name"), message);
+        }
+    }
+
+    @Test
+    public void oversizedHelloIsDroppedWithoutAllocating() throws Exception {
+        try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), agent.address().getPort())) {
+            DataOutputStream out = new DataOutputStream(socket.getOutputStream());
+            out.writeInt(RemoteProtocol.MAGIC);
+            out.writeInt(RemoteProtocol.VERSION);
+            out.writeInt(Integer.MAX_VALUE);
+            out.flush();
+            assertEquals(-1, socket.getInputStream().read());
+        }
+        assertArrayEquals(new byte[] {1}, client.call("ECHO", new byte[] {1}, ""));
+    }
+
+    @Test
+    public void localOnlyFeaturesAndBadSettingsAreRejected() {
+        assertThrows(UnsupportedOperationException.class, () -> client.callStream("ECHO", new byte[1], ""));
+        assertThrows(UnsupportedOperationException.class, () -> client.put(NDArray.of(new float[] {1}, 1)));
+        assertThrows(IllegalArgumentException.class, () -> new JPyRustBridge("bad").remote("no-port", TOKEN));
+        assertThrows(IllegalArgumentException.class, () -> new JPyRustBridge("bad").remote("127.0.0.1:1", ""));
+        assertThrows(IllegalArgumentException.class,
+                () -> RemoteAgent.start(local, new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), "short"));
+    }
+}

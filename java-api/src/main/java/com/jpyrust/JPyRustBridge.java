@@ -72,6 +72,9 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     private int workerCount = 1;
     private int threadCount = 1;
     private Duration spinWait = Duration.ZERO;
+    private String remoteAddress;
+    private String remoteToken;
+    private RemoteWorkers remote;
     private final List<JPyRustBridge> extraWorkers = new ArrayList<>();
     private BlockingQueue<JPyRustBridge> idleWorkers;
     private ExecutorService asyncExecutor;
@@ -181,6 +184,20 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    public synchronized JPyRustBridge remote(String hostAndPort, String token) {
+        requireNotInitialized("remote");
+        int colon = hostAndPort.lastIndexOf(':');
+        if (colon <= 0 || !hostAndPort.substring(colon + 1).matches("\\d{1,5}")) {
+            throw new IllegalArgumentException("remote needs host:port, got " + hostAndPort);
+        }
+        if (token == null || token.isEmpty()) {
+            throw new IllegalArgumentException("remote needs the agent's token");
+        }
+        this.remoteAddress = hostAndPort;
+        this.remoteToken = token;
+        return this;
+    }
+
     public synchronized JPyRustBridge workers(int count) {
         requireNotInitialized("workers");
         if (count < 1) {
@@ -241,6 +258,10 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         override("jpyrust.workers", "JPYRUST_WORKERS").ifPresent(value -> workers(Integer.parseInt(value.trim())));
         override("jpyrust.llm-backend", "JPYRUST_LLM_BACKEND").ifPresent(this::llmBackend);
         override("jpyrust.threads", "JPYRUST_THREADS").ifPresent(value -> threads(Integer.parseInt(value.trim())));
+        Optional<String> remoteOverride = override("jpyrust.remote", "JPYRUST_REMOTE");
+        if (remoteOverride.isPresent()) {
+            remote(remoteOverride.get().trim(), override("jpyrust.remote-token", "JPYRUST_REMOTE_TOKEN").orElse(remoteToken));
+        }
         override("jpyrust.spin-wait-micros", "JPYRUST_SPIN_WAIT_MICROS")
                 .ifPresent(value -> spinWait(Duration.ofNanos(Long.parseLong(value.trim()) * 1000)));
     }
@@ -297,6 +318,16 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
         try {
             applyOverrides();
+            if (remoteAddress != null) {
+                lifecycleLock.writeLock().lock();
+                try {
+                    remote = RemoteWorkers.connect(remoteAddress, remoteToken);
+                    initialized = true;
+                } finally {
+                    lifecycleLock.writeLock().unlock();
+                }
+                return;
+            }
             Path workPath = Paths.get(workDir);
             if (!Files.exists(workPath)) {
                 Files.createDirectories(workPath);
@@ -398,8 +429,19 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
     static native void refFree(long ref);
 
-    private byte[] invokeTask(String taskType, String requestId, String metadata, byte[] data) {
+    byte[] invokeTask(String taskType, String requestId, String metadata, byte[] data) {
         requireCommandFields(taskType, metadata);
+        if (remoteAddress != null) {
+            lifecycleLock.readLock().lock();
+            try {
+                if (!initialized) {
+                    throw new IllegalStateException("JPyRustBridge is not initialized or already closed");
+                }
+                return remote.call(taskType, metadata, data);
+            } finally {
+                lifecycleLock.readLock().unlock();
+            }
+        }
         return onIdleWorker(worker -> worker.executeTask(workDir, taskType, requestId, metadata, data));
     }
 
@@ -473,6 +515,12 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
     }
 
+    private void requireLocal(String method) {
+        if (remoteAddress != null) {
+            throw new UnsupportedOperationException(method + " does not work with remote(...) yet; use call");
+        }
+    }
+
     static void requireSingleLine(String args) {
         if (args.contains("\n") || args.contains("\r")) {
             throw new IllegalArgumentException("args must not contain line breaks");
@@ -501,6 +549,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
     private JPyRustBridge startStream(String taskName, String args, byte[] input) {
         requireCommandFields(taskName, args);
+        requireLocal("callStream");
         lifecycleLock.readLock().lock();
         try {
             if (!initialized) {
@@ -673,6 +722,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     public ArrayRef put(NDArray input) {
         // macOS limits shared memory names to 31 characters.
         String name = "jpr_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 24);
+        requireLocal("put");
         lifecycleLock.readLock().lock();
         try {
             if (!initialized) {
@@ -687,6 +737,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     /** Runs a task on a referenced array and leaves its result in shared memory. Experimental. */
     public ArrayRef callRef(String taskName, ArrayRef input, String args) {
         requireSingleLine(args);
+        requireLocal("callRef");
         requireCommandFields(taskName, args);
         String requestId = java.util.UUID.randomUUID().toString();
         Tracing.Span span = Tracing.start(taskName);
@@ -856,7 +907,11 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     public synchronized void close() {
         lifecycleLock.writeLock().lock();
         try {
-            if (initialized) {
+            if (initialized && remote != null) {
+                remote.close();
+                remote = null;
+                initialized = false;
+            } else if (initialized) {
                 closeWorkers();
                 initialized = false;
                 resources.closed = true;
