@@ -14,9 +14,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -29,6 +31,7 @@ public class RemoteWorkersTest {
 
     private static final String TOKEN = "test-token-0123456789abcdef";
     private static final String TASKS = String.join("\n",
+            "import time",
             "from jpyrust import task",
             "",
             "",
@@ -45,6 +48,26 @@ public class RemoteWorkersTest {
             "@task(\"FAIL\")",
             "def fail(data, args):",
             "    raise ValueError(\"bad input\")",
+            "",
+            "",
+            "@task(\"WORDS\")",
+            "def words(data, args):",
+            "    yield from data.decode().split()",
+            "",
+            "",
+            "@task(\"BROKEN\")",
+            "def broken(data, args):",
+            "    yield \"ok\"",
+            "    raise ValueError(\"broken stream\")",
+            "",
+            "",
+            "@task(\"TICK\")",
+            "def tick(data, args):",
+            "    for i in range(200):",
+            "        with open(args, \"a\") as f:",
+            "            f.write(\"x\")",
+            "        yield str(i)",
+            "        time.sleep(0.05)",
             "");
 
     @TempDir(cleanup = CleanupMode.NEVER)
@@ -119,6 +142,7 @@ public class RemoteWorkersTest {
     @Test
     public void agentChecksTaskNamesItself() throws Exception {
         try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), agent.address().getPort())) {
+            socket.setSoTimeout(10_000);
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
             DataInputStream in = new DataInputStream(socket.getInputStream());
             out.writeInt(RemoteProtocol.MAGIC);
@@ -126,6 +150,7 @@ public class RemoteWorkersTest {
             RemoteProtocol.writeText(out, TOKEN);
             out.flush();
             assertEquals(RemoteProtocol.OK, in.readByte());
+            out.writeByte(RemoteProtocol.CALL);
             RemoteProtocol.writeText(out, "ECHO r1 SHMEM x");
             RemoteProtocol.writeText(out, "");
             out.writeInt(0);
@@ -133,12 +158,16 @@ public class RemoteWorkersTest {
             assertEquals(RemoteProtocol.INVALID_ARGUMENT, in.readByte());
             String message = new String(RemoteProtocol.readBytes(in, 1 << 20), StandardCharsets.UTF_8);
             assertTrue(message.contains("task name"), message);
+            out.writeByte(99);
+            out.flush();
+            assertEquals(-1, in.read());
         }
     }
 
     @Test
     public void oversizedHelloIsDroppedWithoutAllocating() throws Exception {
         try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), agent.address().getPort())) {
+            socket.setSoTimeout(10_000);
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
             out.writeInt(RemoteProtocol.MAGIC);
             out.writeInt(RemoteProtocol.VERSION);
@@ -150,8 +179,44 @@ public class RemoteWorkersTest {
     }
 
     @Test
+    public void streamsArriveInOrderAndTheConnectionIsReused() {
+        List<String> words;
+        try (Stream<byte[]> chunks = client.callStream("WORDS", "a bb ccc".getBytes(StandardCharsets.UTF_8), "")) {
+            words = chunks.map(chunk -> new String(chunk, StandardCharsets.UTF_8)).toList();
+        }
+        assertEquals(List.of("a", "bb", "ccc"), words);
+        assertArrayEquals(new byte[] {5}, client.call("ECHO", new byte[] {5}, ""));
+    }
+
+    @Test
+    public void streamErrorsArriveAfterTheChunksBefore() {
+        try (Stream<byte[]> chunks = client.callStream("BROKEN", new byte[0], "")) {
+            Iterator<byte[]> iterator = chunks.iterator();
+            assertEquals("ok", new String(iterator.next(), StandardCharsets.UTF_8));
+            TaskFailedException failure = assertThrows(TaskFailedException.class, iterator::hasNext);
+            assertTrue(failure.getMessage().startsWith("ERROR ValueError: broken stream"), failure.getMessage());
+        }
+        assertArrayEquals(new byte[] {6}, client.call("ECHO", new byte[] {6}, ""));
+    }
+
+    @Test
+    public void closingAStreamEarlyStopsItOnTheAgent() throws Exception {
+        Path ticks = dir.resolve("ticks.txt");
+        try (Stream<byte[]> chunks = client.callStream("TICK", new byte[0], ticks.toString())) {
+            Iterator<byte[]> iterator = chunks.iterator();
+            iterator.next();
+            iterator.next();
+        }
+        Thread.sleep(1000);
+        long afterClose = Files.size(ticks);
+        Thread.sleep(1000);
+        assertEquals(afterClose, Files.size(ticks));
+        assertTrue(afterClose < 10, afterClose + " chunks were made");
+        assertArrayEquals(new byte[] {8}, client.call("ECHO", new byte[] {8}, ""));
+    }
+
+    @Test
     public void localOnlyFeaturesAndBadSettingsAreRejected() {
-        assertThrows(UnsupportedOperationException.class, () -> client.callStream("ECHO", new byte[1], ""));
         assertThrows(UnsupportedOperationException.class, () -> client.put(NDArray.of(new float[] {1}, 1)));
         assertThrows(IllegalArgumentException.class, () -> new JPyRustBridge("bad").remote("no-port", TOKEN));
         assertThrows(IllegalArgumentException.class, () -> new JPyRustBridge("bad").remote("127.0.0.1:1", ""));

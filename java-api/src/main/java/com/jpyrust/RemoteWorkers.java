@@ -8,7 +8,10 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
+import java.util.NoSuchElementException;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.function.Consumer;
 
 final class RemoteWorkers implements AutoCloseable {
 
@@ -34,33 +37,120 @@ final class RemoteWorkers implements AutoCloseable {
     }
 
     byte[] call(String task, String metadata, byte[] input) {
-        Connection connection = idle.pollFirst();
-        if (connection == null) {
-            connection = open();
-        }
+        Connection connection = borrow();
         byte kind;
         byte[] payload;
         try {
-            RemoteProtocol.writeText(connection.out, task);
-            RemoteProtocol.writeText(connection.out, metadata);
-            connection.out.writeInt(input.length);
-            connection.out.write(input);
-            connection.out.flush();
+            send(connection, RemoteProtocol.CALL, task, metadata, input);
             kind = connection.in.readByte();
             payload = RemoteProtocol.readBytes(connection.in, Integer.MAX_VALUE - 8);
         } catch (IOException e) {
             connection.close();
             throw new WorkerCrashedException("Lost the connection to the agent at " + address + " during " + task, e);
         }
+        giveBack(connection);
+        if (kind != RemoteProtocol.OK) {
+            throw RemoteProtocol.exceptionOf(kind, new String(payload, StandardCharsets.UTF_8));
+        }
+        return payload;
+    }
+
+    Chunks stream(String task, String metadata, byte[] input, Consumer<RuntimeException> done) {
+        Connection connection = borrow();
+        try {
+            send(connection, RemoteProtocol.STREAM, task, metadata, input);
+        } catch (IOException e) {
+            connection.close();
+            throw new WorkerCrashedException("Lost the connection to the agent at " + address + " during " + task, e);
+        }
+        return new Chunks(connection, task, done);
+    }
+
+    private Connection borrow() {
+        Connection connection = idle.pollFirst();
+        return connection != null ? connection : open();
+    }
+
+    private void giveBack(Connection connection) {
         if (closed) {
             connection.close();
         } else {
             idle.addFirst(connection);
         }
-        if (kind != RemoteProtocol.OK) {
-            throw RemoteProtocol.exceptionOf(kind, new String(payload, StandardCharsets.UTF_8));
+    }
+
+    private static void send(Connection connection, byte op, String task, String metadata, byte[] input)
+            throws IOException {
+        connection.out.writeByte(op);
+        RemoteProtocol.writeText(connection.out, task);
+        RemoteProtocol.writeText(connection.out, metadata);
+        connection.out.writeInt(input.length);
+        connection.out.write(input);
+        connection.out.flush();
+    }
+
+    final class Chunks implements Iterator<byte[]> {
+        private final Connection connection;
+        private final String task;
+        private final Consumer<RuntimeException> done;
+        private byte[] pending;
+        private boolean finished;
+
+        private Chunks(Connection connection, String task, Consumer<RuntimeException> done) {
+            this.connection = connection;
+            this.task = task;
+            this.done = done;
         }
-        return payload;
+
+        @Override
+        public synchronized boolean hasNext() {
+            if (pending != null || finished) {
+                return pending != null;
+            }
+            byte kind;
+            byte[] payload;
+            try {
+                kind = connection.in.readByte();
+                payload = kind == RemoteProtocol.END ? null : RemoteProtocol.readBytes(connection.in, Integer.MAX_VALUE - 8);
+            } catch (IOException e) {
+                connection.close();
+                throw finish(new WorkerCrashedException("Lost the connection to the agent at " + address + " during "
+                        + task, e));
+            }
+            if (kind == RemoteProtocol.CHUNK) {
+                pending = payload;
+                return true;
+            }
+            giveBack(connection);
+            if (kind == RemoteProtocol.END) {
+                finish(null);
+                return false;
+            }
+            throw finish(RemoteProtocol.exceptionOf(kind, new String(payload, StandardCharsets.UTF_8)));
+        }
+
+        @Override
+        public synchronized byte[] next() {
+            if (!hasNext()) {
+                throw new NoSuchElementException();
+            }
+            byte[] chunk = pending;
+            pending = null;
+            return chunk;
+        }
+
+        synchronized void cancel() {
+            if (!finished) {
+                connection.close();
+                finish(null);
+            }
+        }
+
+        private RuntimeException finish(RuntimeException error) {
+            finished = true;
+            done.accept(error);
+            return error;
+        }
     }
 
     @Override
