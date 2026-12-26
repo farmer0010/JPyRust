@@ -9,10 +9,12 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -256,6 +258,39 @@ public class RemoteWorkersTest {
         }
         assertEquals(before, agent.heldReferences());
         assertThrows(RuntimeException.class, kept::fetch);
+    }
+
+    @Test
+    public void silentAgentTimesOutInsteadOfHanging() throws Exception {
+        try (ServerSocket silent = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            Thread fake = new Thread(() -> {
+                try (Socket socket = silent.accept()) {
+                    DataInputStream in = new DataInputStream(socket.getInputStream());
+                    DataOutputStream out = new DataOutputStream(socket.getOutputStream());
+                    in.readInt();
+                    in.readInt();
+                    RemoteProtocol.readBytes(in, RemoteProtocol.MAX_TOKEN_BYTES);
+                    in.readLong();
+                    out.writeByte(RemoteProtocol.OK);
+                    out.flush();
+                    Thread.sleep(30_000);
+                } catch (Exception ignored) {
+                }
+            });
+            fake.setDaemon(true);
+            fake.start();
+            try (JPyRustBridge stuck = new JPyRustBridge("remote_stuck")
+                    .timeouts(Duration.ofSeconds(5), Duration.ofSeconds(1))
+                    .remote("127.0.0.1:" + silent.getLocalPort(), TOKEN)) {
+                stuck.initialize();
+                long started = System.nanoTime();
+                WorkerTimeoutException timeout = assertThrows(WorkerTimeoutException.class,
+                        () -> stuck.call("ECHO", new byte[1], ""));
+                long seconds = (System.nanoTime() - started) / 1_000_000_000L;
+                assertTrue(seconds >= 5 && seconds < 15, seconds + " s");
+                assertTrue(timeout.getMessage().contains("No reply from the agent"), timeout.getMessage());
+            }
+        }
     }
 
     @Test

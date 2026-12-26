@@ -321,7 +321,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             if (remoteAddress != null) {
                 lifecycleLock.writeLock().lock();
                 try {
-                    remote = RemoteWorkers.connect(remoteAddress, remoteToken);
+                    remote = RemoteWorkers.connect(remoteAddress, remoteToken, taskTimeout);
                     initialized = true;
                 } finally {
                     lifecycleLock.writeLock().unlock();
