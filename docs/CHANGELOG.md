@@ -1,5 +1,9 @@
 # Changelog
 
+* **Unreleased**
+    * **Feature:** `callAll(task, inputs, args)` runs a task on a list of inputs and returns the results in order. With `remote(...)` the whole list goes to the agent and back in one round trip, and the agent spreads it over its workers: with 5 ms of network delay, 100 calls of 16 bytes took 13–18 ms instead of 757–775 ms. Locally it runs the calls across the workers like `callAsync`.
+    * **Fix:** `callAsync`, and so `Batcher`, threw `NullPointerException` on a bridge set up with `remote(...)`, and `close()` left that bridge's async threads running.
+
 * **v4.1.2**
     * **Fix:** `NDArray.fromNpy` (and so results read back from a remote agent) throws `JPyRustException` for every malformed header. A non-numeric shape threw `NumberFormatException`, a version 2 header shorter than 12 bytes `IndexOutOfBoundsException`, negative dimensions were accepted, and a shape whose element count overflowed 64 bits wrapped around and could pass the size check. Found by a new Jazzer fuzz test, which also runs for five minutes in a weekly workflow.
     * **Dependencies:** The `vision` extra pins ultralytics 8.4.254 instead of 8.4.250. The OpenTelemetry API the library compiles against is 1.69.1 (applications still bring their own), and the examples use Spring Boot 4.2.1 and Spring AI 2.1.1.

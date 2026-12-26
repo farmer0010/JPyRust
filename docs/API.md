@@ -91,6 +91,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("detector").remote("127.0.0.1:7070
 
 * The agent listens on 127.0.0.1 unless `--bind` says otherwise, and the connection is not encrypted: SSH does the encryption and the login, and the token keeps other users of the server out of the port. The agent compares the token in constant time, reads nothing larger than 1 KB before it, and checks task names and arguments again itself.
 * `call` and `callStream` work, with bytes, text, `NDArray` and typed calls. Closing a stream before its end stops it on the agent, as locally. Settings such as `workers` or `extras` belong on the agent.
+* `callAll` sends many inputs to the agent in one round trip ([Batching](#batching)); `callAsync` and `Batcher` work remotely too.
 * `put` and `callRef` keep arrays on the agent's machine: a chain of calls sends only the first input and whatever `fetch` reads back, so a model's intermediate results never cross the network. An `ArrayRef` from a remote bridge works only with that bridge. When all of the bridge's connections to the agent are gone (it closed, or the network dropped), the agent frees its arrays and their `ArrayRef`s stop working.
 * Errors arrive as the same exceptions: a Python error is a `TaskFailedException` with the same message, and a crashed or timed-out worker on the server is a `WorkerCrashedException` or `WorkerTimeoutException`. A lost connection fails the call in progress with `WorkerCrashedException`; the next call connects again. If the agent sends nothing for the bridge's task timeout plus 5 s (a server that went away without closing the connection, or a tunnel that stalled), the call fails with `WorkerTimeoutException` instead of waiting forever; give the client the same `timeouts(...)` as the agent when tasks run long.
 * Over loopback on an Apple M5, through the agent and back: 16 bytes 34.8 µs, 64 KB 62.3 µs and 1 MB 293.8 µs at p50, against 11.9, 18.4 and 82.9 µs for a local bridge. A real network adds its round trip and the time to send the bytes (1 MB is about 0.8 ms each way at 10 Gb/s), so send the GPU server small inputs where you can.
@@ -242,6 +243,14 @@ try (ArrayRef image = bridge.put(NDArray.ofUInt8(pixels, 480, 640, 3));
 * One array can be up to 2 GB (on Linux, at most half of the free space in `/dev/shm`), since `put` and `fetch()` go through a Java `byte[]`; `fetch(start, count)` reads parts of a larger result. The first call whose result is over 256 MB passes it through a file, and the worker's later calls get shared memory of that size, made for each call. On Linux and macOS, memory left behind by a JVM that was killed is removed the next time a bridge starts.
 
 ## Batching
+
+`callAll(task, inputs, args)` runs one task on many inputs and returns the results in the same order. The task is unchanged: locally the calls spread over the workers like `callAsync`, and with `remote(...)` they travel to the agent and back in one round trip instead of one per input. When an item fails, `callAll` waits for the rest and throws the first failure's exception with `item <index>: ` before its message.
+
+```java
+List<byte[]> results = bridge.callAll("ECHO", inputs, "");   // inputs: List<byte[]>; arrays via toNpy() / NDArray.fromNpy(...)
+```
+
+Through an SSH tunnel to a Linux container with 5 ms of added delay, 100 calls of 16 bytes took 757–775 ms one by one and 13–18 ms with `callAll`; 100 calls of 64 KB took 830–915 ms and 87–97 ms.
 
 A GPU handles 32 inputs in about the time it takes for one, but each `call` sends one input. `Batcher` collects single-item calls, sends them to the task as one array stacked along a new first axis, and splits the returned array along its first axis back to each caller.
 

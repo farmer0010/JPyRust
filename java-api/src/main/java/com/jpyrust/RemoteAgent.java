@@ -11,9 +11,13 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
@@ -107,6 +111,10 @@ public final class RemoteAgent implements AutoCloseable {
                 int op = in.read();
                 if (op < 0) {
                     return;
+                }
+                if (op == RemoteProtocol.CALL_MANY) {
+                    callMany(in, out);
+                    continue;
                 }
                 if (op != RemoteProtocol.CALL && op != RemoteProtocol.STREAM) {
                     references(op, in, out, session);
@@ -218,6 +226,45 @@ public final class RemoteAgent implements AutoCloseable {
         out.writeLong(length);
         out.writeInt(header.length);
         out.write(header);
+        out.flush();
+    }
+
+    private void callMany(DataInputStream in, DataOutputStream out) throws IOException {
+        String task = RemoteProtocol.readText(in, RemoteProtocol.MAX_TEXT_BYTES);
+        String metadata = RemoteProtocol.readText(in, RemoteProtocol.MAX_TEXT_BYTES);
+        int count = in.readInt();
+        if (count < 0 || count > RemoteProtocol.MAX_BATCH) {
+            throw new IOException("Batch of " + count + " calls is over the limit of " + RemoteProtocol.MAX_BATCH);
+        }
+        List<byte[]> inputs = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            inputs.add(RemoteProtocol.readBytes(in, Integer.MAX_VALUE - 8));
+        }
+        List<CompletableFuture<byte[]>> calls = new ArrayList<>(count);
+        try {
+            for (byte[] input : inputs) {
+                calls.add(bridge.callAsync(task, input, metadata));
+            }
+        } catch (RuntimeException e) {
+            RemoteProtocol.writeError(out, e);
+            return;
+        }
+        out.writeByte(RemoteProtocol.OK);
+        out.writeInt(count);
+        for (CompletableFuture<byte[]> call : calls) {
+            byte[] result;
+            try {
+                result = call.join();
+            } catch (CompletionException e) {
+                RuntimeException failure = e.getCause() instanceof RuntimeException cause ? cause : e;
+                out.writeByte(RemoteProtocol.kindOf(failure));
+                RemoteProtocol.writeText(out, String.valueOf(failure.getMessage()));
+                continue;
+            }
+            out.writeByte(RemoteProtocol.OK);
+            out.writeInt(result.length);
+            out.write(result);
+        }
         out.flush();
     }
 

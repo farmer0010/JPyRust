@@ -478,11 +478,57 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
                     thread.setDaemon(true);
                     return thread;
                 });
-                resources.executor = asyncExecutor;
+                if (resources != null) {
+                    resources.executor = asyncExecutor;
+                }
             }
             executor = asyncExecutor;
         }
         return CompletableFuture.supplyAsync(Tracing.withCurrentContext(() -> call(taskName, input, args)), executor);
+    }
+
+    public List<byte[]> callAll(String taskName, List<byte[]> inputs, String args) {
+        requireSingleLine(args);
+        requireCommandFields(taskName, args);
+        if (remoteAddress == null) {
+            List<CompletableFuture<byte[]>> calls = inputs.stream().map(input -> callAsync(taskName, input, args)).toList();
+            List<Object> outcomes = new ArrayList<>();
+            for (CompletableFuture<byte[]> call : calls) {
+                try {
+                    outcomes.add(call.join());
+                } catch (java.util.concurrent.CompletionException e) {
+                    outcomes.add(e.getCause() instanceof RuntimeException failure ? failure : e);
+                }
+            }
+            return firstFailureOrResults(outcomes);
+        }
+        Tracing.Span span = Tracing.start(taskName);
+        lifecycleLock.readLock().lock();
+        try {
+            if (!initialized) {
+                throw new IllegalStateException("JPyRustBridge is not initialized or already closed");
+            }
+            List<byte[]> results = firstFailureOrResults(remote.callAll(taskName, Tracing.args(args, span), inputs));
+            span.end(null);
+            return results;
+        } catch (RuntimeException e) {
+            span.end(e);
+            throw e;
+        } finally {
+            lifecycleLock.readLock().unlock();
+        }
+    }
+
+    static List<byte[]> firstFailureOrResults(List<Object> outcomes) {
+        List<byte[]> results = new ArrayList<>(outcomes.size());
+        for (int i = 0; i < outcomes.size(); i++) {
+            Object outcome = outcomes.get(i);
+            if (outcome instanceof RuntimeException failure) {
+                throw RemoteProtocol.exceptionOf(RemoteProtocol.kindOf(failure), "item " + i + ": " + failure.getMessage());
+            }
+            results.add((byte[]) outcome);
+        }
+        return results;
     }
 
     public String sendTask(String taskType, String metadata) {
@@ -948,6 +994,10 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         lifecycleLock.writeLock().lock();
         try {
             if (initialized && remote != null) {
+                if (asyncExecutor != null) {
+                    asyncExecutor.shutdownNow();
+                    asyncExecutor = null;
+                }
                 remote.close();
                 remote = null;
                 initialized = false;

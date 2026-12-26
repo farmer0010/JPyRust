@@ -1,5 +1,9 @@
 # 변경 이력
 
+* **Unreleased**
+    * **기능:** `callAll(task, inputs, args)`가 입력 목록에 작업을 돌리고 결과를 순서대로 돌려줍니다. `remote(...)`에서는 목록 전체가 한 번의 왕복으로 에이전트에 갔다 오고, 에이전트가 워커들에 나눠 돌립니다. 네트워크 지연이 5ms일 때 16바이트 호출 100번이 757~775ms에서 13~18ms로 줄었습니다. 로컬에서는 `callAsync`처럼 워커들에 나눠 돌립니다.
+    * **수정:** `remote(...)`로 설정한 브리지에서 `callAsync`(그리고 `Batcher`)가 `NullPointerException`을 던졌고, `close()`가 그 브리지의 비동기 스레드를 남겨 두었습니다.
+
 * **v4.1.2**
     * **수정:** `NDArray.fromNpy`(원격 에이전트에서 받은 결과를 읽을 때도 씀)가 잘못된 헤더에 모두 `JPyRustException`을 던집니다. 숫자가 아닌 shape는 `NumberFormatException`을, 12바이트보다 짧은 버전 2 헤더는 `IndexOutOfBoundsException`을 그대로 냈고, 음수 차원은 받아들였으며, 원소 수가 64비트를 넘는 shape는 값이 돌아 크기 검사를 통과할 수 있었습니다. 새 Jazzer 퍼즈 테스트가 찾았고, 이 테스트는 매주 워크플로에서 5분씩 돕니다.
     * **의존성:** `vision` extra는 ultralytics 8.4.250 대신 8.4.254를 고정합니다. 라이브러리가 컴파일에 쓰는 OpenTelemetry API는 1.69.1이고(애플리케이션은 여전히 자기 것을 씁니다), 예제는 Spring Boot 4.2.1과 Spring AI 2.1.1을 씁니다.

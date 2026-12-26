@@ -52,6 +52,13 @@ public class RemoteWorkersTest {
             "    raise ValueError(\"bad input\")",
             "",
             "",
+            "@task(\"PICKY\")",
+            "def picky(data, args):",
+            "    if data == b\"\\x00\":",
+            "        raise ValueError(\"zero\")",
+            "    return data",
+            "",
+            "",
             "@task(\"WORDS\")",
             "def words(data, args):",
             "    yield from data.decode().split()",
@@ -291,6 +298,28 @@ public class RemoteWorkersTest {
                 assertTrue(timeout.getMessage().contains("No reply from the agent"), timeout.getMessage());
             }
         }
+    }
+
+    @Test
+    public void callAllSendsManyCallsAtOnce() throws Exception {
+        List<byte[]> inputs = new ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            inputs.add(("call " + i).getBytes(StandardCharsets.UTF_8));
+        }
+        List<byte[]> remoteResults = client.callAll("ECHO", inputs, "");
+        List<byte[]> localResults = local.callAll("ECHO", inputs, "");
+        assertEquals(50, remoteResults.size());
+        for (int i = 0; i < 50; i++) {
+            assertArrayEquals(inputs.get(i), remoteResults.get(i));
+            assertArrayEquals(inputs.get(i), localResults.get(i));
+        }
+        assertEquals(List.of(), client.callAll("ECHO", List.of(), ""));
+        List<byte[]> mixed = List.of(new byte[] {1}, new byte[] {0}, new byte[] {2});
+        for (JPyRustBridge bridge : List.of(client, local)) {
+            TaskFailedException failure = assertThrows(TaskFailedException.class, () -> bridge.callAll("PICKY", mixed, ""));
+            assertTrue(failure.getMessage().startsWith("item 1: ERROR ValueError: zero"), failure.getMessage());
+        }
+        assertArrayEquals(new byte[] {9}, client.callAsync("ECHO", new byte[] {9}, "").get());
     }
 
     @Test
