@@ -39,7 +39,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.farmer0010.JPyRust:JPyRust:v4.0.0")
+    implementation("com.github.farmer0010.JPyRust:JPyRust:v4.1.0")
 }
 ```
 
@@ -164,7 +164,7 @@ cam2.initialize();
 ```dockerfile
 FROM eclipse-temurin:21-jre
 RUN useradd --create-home app
-ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.0.0/jpyrust-4.0.0.jar /opt/jpyrust.jar
+ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.0/jpyrust-4.1.0.jar /opt/jpyrust.jar
 USER app
 RUN java -jar /opt/jpyrust.jar setup --instance app --extras ml
 COPY --chown=app app.jar /app/app.jar
