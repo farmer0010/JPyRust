@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest minor release (4.0.x today) receives security fixes, as a patch release. Older versions get none; upgrade to the latest release.
+Only the latest minor release (4.1.x today) receives security fixes, as a patch release. Older versions get none; upgrade to the latest release.
 
 ## Reporting a vulnerability
 
@@ -32,7 +32,7 @@ Every GitHub release after 3.5.1 carries two CycloneDX SBOMs: `jpyrust-<version>
 Releases after 4.0.0 also carry a signed SLSA build provenance, `jpyrust-<version>.intoto.jsonl`, for every file of the GitHub release: it records that the tag's build workflow in this repository produced them. Check a downloaded file with the GitHub CLI:
 
 ```bash
-gh attestation verify jpyrust-4.0.1.jar -R farmer0010/JPyRust
+gh attestation verify jpyrust-4.1.0.jar -R farmer0010/JPyRust
 ```
 
 The JAR on Maven Central is built by the same job but is not one of the attested files; it is signed with the project's PGP key, as Central requires.
