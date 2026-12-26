@@ -11,6 +11,9 @@ updates:
       - /examples/spring-boot
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: cargo
     directory: /rust-bridge
