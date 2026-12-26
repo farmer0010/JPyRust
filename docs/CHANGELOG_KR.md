@@ -2,6 +2,7 @@
 
 * **Unreleased**
     * **기능:** `spinWait(Duration)`(`jpyrust.spin-wait-micros`)을 켜면 호출 스레드, 브리지의 읽기 스레드, 워커가 잠들기 전에 그 시간 동안 다음 메시지를 계속 확인합니다. Apple M5에서 50µs로 켜면 16바이트 호출 p50이 11.9µs에서 7.5µs로 줄었고, 한가한 브리지는 여전히 CPU를 쓰지 않습니다. 기본은 꺼짐이고, Linux·macOS에서 `threads(1)`일 때만 동작합니다. [Spin waiting](API.md#spin-waiting) 참고.
+    * **보안:** GitHub 릴리스마다 JAR, 네이티브 라이브러리, SBOM에 대한 서명된 SLSA 빌드 출처 증명(`jpyrust-<version>.intoto.jsonl`)이 붙습니다. 태그 빌드에서 `actions/attest-build-provenance`가 만들며, 내려받은 파일은 `gh attestation verify <파일> -R farmer0010/JPyRust`로 확인합니다([SECURITY.md](SECURITY.md)).
 
 * **v4.0.0**
     * **호환성 변경:** 기본 Python이 CPython 3.11에서 3.12로 바뀝니다(`pythonVersion`, `jpyrust.python-version`). 업그레이드 뒤 첫 `initialize()`에서 인스턴스마다 3.12를 내려받고 venv를 다시 만들며, 작업 코드는 3.12에서 돕니다. 3.12에서는 `distutils`, `imp`, `asynchat`, `asyncore`, `smtpd`가 빠졌습니다. 3.11을 계속 쓰려면 `pythonVersion("3.11")`을 설정하세요. 3.11도 같은 고정 버전으로 계속 지원합니다. [4.0.0으로 옮기기](COMPATIBILITY.md#migrating-to-400)를 보세요.
