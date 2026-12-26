@@ -18,6 +18,8 @@ final class RemoteProtocol {
     static final byte REF_CALL = 4;
     static final byte READ = 5;
     static final byte FREE = 6;
+    static final byte CALL_MANY = 7;
+    static final int MAX_BATCH = 100_000;
 
     static final byte OK = 0;
     static final byte TASK_FAILED = 1;

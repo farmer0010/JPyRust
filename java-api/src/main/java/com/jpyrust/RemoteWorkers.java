@@ -11,7 +11,9 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.function.Consumer;
@@ -71,6 +73,34 @@ final class RemoteWorkers implements AutoCloseable {
             throw lost(task, e);
         }
         return new Chunks(connection, task, done);
+    }
+
+    List<Object> callAll(String task, String metadata, List<byte[]> inputs) {
+        List<Object> outcomes = new ArrayList<>(inputs.size());
+        for (int start = 0; start < inputs.size(); start += RemoteProtocol.MAX_BATCH) {
+            List<byte[]> part = inputs.subList(start, Math.min(inputs.size(), start + RemoteProtocol.MAX_BATCH));
+            outcomes.addAll(exchange(task, out -> {
+                out.writeByte(RemoteProtocol.CALL_MANY);
+                RemoteProtocol.writeText(out, task);
+                RemoteProtocol.writeText(out, metadata);
+                out.writeInt(part.size());
+                for (byte[] input : part) {
+                    out.writeInt(input.length);
+                    out.write(input);
+                }
+            }, in -> {
+                int count = in.readInt();
+                List<Object> results = new ArrayList<>(count);
+                for (int i = 0; i < count; i++) {
+                    byte kind = in.readByte();
+                    byte[] payload = RemoteProtocol.readBytes(in, Integer.MAX_VALUE - 8);
+                    results.add(kind == RemoteProtocol.OK ? payload
+                            : RemoteProtocol.exceptionOf(kind, new String(payload, StandardCharsets.UTF_8)));
+                }
+                return results;
+            }));
+        }
+        return outcomes;
     }
 
     ArrayRef put(byte[] npy) {

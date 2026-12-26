@@ -1,6 +1,8 @@
 # Changelog
 
 * **Unreleased**
+    * **Feature:** `callAll(task, inputs, args)` runs a task on a list of inputs and returns the results in order. With `remote(...)` the whole list goes to the agent and back in one round trip, and the agent spreads it over its workers: with 5 ms of network delay, 100 calls of 16 bytes took 13–18 ms instead of 757–775 ms. Locally it runs the calls across the workers like `callAsync`.
+    * **Fix:** `callAsync`, and so `Batcher`, threw `NullPointerException` on a bridge set up with `remote(...)`, and `close()` left that bridge's async threads running.
     * **Docs:** BENCHMARKS.md has a run of the GPU server guide against a Linux container through an SSH tunnel (`benchmarks/jrm-e2`): a 16-byte call took 0.36 ms, and 7.9 ms with 5 ms of added network delay; five calls on a 4 MB array were 4–6× faster with `put`/`callRef` than sending the array each time, and 1.7–1.8× with the delay.
 
 * **v4.1.2**
