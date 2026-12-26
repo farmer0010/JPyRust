@@ -48,6 +48,8 @@
 * **Python HTTP·gRPC 서비스**: 이 JVM 말고도 같은 Python을 부르는 클라이언트가 있거나, Java 애플리케이션과 따로 확장·배포해야 할 때.
 * **ONNX Runtime for Java(또는 DJL)**: ONNX로 내보낼 수 있는 모델의 추론이고, 그 앞뒤 코드를 Java로 쉽게 쓸 수 있을 때. Python이 전혀 없고 모델이 JVM 안에서 돕니다. 대신 Python으로 짠 전처리·후처리(토크나이저, pandas, OpenCV, 직접 만든 코드)는 옮겨야 하고, LLM 스트리밍 같은 생성 루프는 옮길 코드가 더 많습니다.
 
+워커를 빌린 GPU 서버 같은 다른 머신에서 돌리고, 애플리케이션은 지금과 같은 방식으로 호출할 수도 있습니다. 서버에서 `java -jar jpyrust.jar agent`를 띄우고, SSH 터널을 거쳐 `remote("127.0.0.1:7070", token)`으로 연결합니다. 배열은 호출 사이에 서버에 남겨 둘 수 있습니다. 실험 기능이며 [Remote workers](API.md#remote-workers-experimental)를 참고하세요.
+
 ### 🌟 왜 JPyRust인가요?
 * 📦 **의존성 하나, 설치 불필요**: 모든 OS에서 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)의 체크섬 검증된 CPython을 씁니다. 기본은 3.12이고 `pythonVersion(...)`으로 3.11, 3.13, 3.14를 고를 수 있으며, `~/.jpyrust/cache`에 캐시합니다. glibc 기반 Docker 이미지에서도 그대로 동작합니다.
 * 🛡️ **장애 격리**: 세그폴트, `os._exit`, 멈춘 작업은 `WorkerCrashedException` / `WorkerTimeoutException`이 되고 워커가 다시 뜹니다. JVM이 같이 죽지 않습니다.

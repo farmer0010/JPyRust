@@ -48,6 +48,8 @@ Which one to pick:
 * **A Python HTTP or gRPC service** when other clients besides this JVM call the same Python, or it has to scale and deploy separately from the Java application.
 * **ONNX Runtime for Java (or DJL)** when the work is inference of a model that exports to ONNX and the code around it is easy to write in Java: no Python at all, and the model runs inside the JVM. Pre- and post-processing written in Python (tokenizers, pandas, OpenCV, your own code) has to be ported, and generation loops such as an LLM's streaming need more of it.
 
+The workers can also run on another machine, such as a rented GPU server, while the application keeps calling them the same way: `java -jar jpyrust.jar agent` on the server and `remote("127.0.0.1:7070", token)` through an SSH tunnel. Arrays can stay on the server between calls. This is experimental; see [Remote workers](docs/API.md#remote-workers-experimental).
+
 ### 🌟 Why JPyRust?
 * 📦 **One dependency, nothing to install**: a checksum-verified CPython from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) on every OS, 3.12 by default or 3.11, 3.13 and 3.14 with `pythonVersion(...)`, cached in `~/.jpyrust/cache`. Docker images based on glibc work as-is.
 * 🛡️ **Crash isolation**: a segfault, `os._exit` or a hung task raises `WorkerCrashedException` / `WorkerTimeoutException` and the worker is respawned; the JVM never goes down with it.
