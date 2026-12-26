@@ -40,7 +40,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.farmer0010.JPyRust:JPyRust:v4.1.0")
+    implementation("com.github.farmer0010.JPyRust:JPyRust:v4.1.1")
 }
 ```
 
@@ -165,7 +165,7 @@ cam2.initialize();
 ```dockerfile
 FROM eclipse-temurin:21-jre
 RUN useradd --create-home app
-ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.0/jpyrust-4.1.0.jar /opt/jpyrust.jar
+ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.1/jpyrust-4.1.1.jar /opt/jpyrust.jar
 USER app
 RUN java -jar /opt/jpyrust.jar setup --instance app --extras ml
 COPY --chown=app app.jar /app/app.jar
@@ -187,10 +187,10 @@ ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 **1. GPU 서버에서** Java 17 이상을 준비하고, 작업 모듈을 디렉터리(여기서는 `tasks/`)에 넣은 뒤 에이전트를 띄웁니다. 토큰은 본인만 읽을 수 있는 파일에 둡니다.
 
 ```bash
-curl -fLO https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.0/jpyrust-4.1.0.jar
+curl -fLO https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.1/jpyrust-4.1.1.jar
 umask 077 && openssl rand -hex 24 > ~/.jpyrust-agent-token
 JPYRUST_AGENT_TOKEN=$(cat ~/.jpyrust-agent-token) \
-  java -jar jpyrust-4.1.0.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
+  java -jar jpyrust-4.1.1.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
 ```
 
 처음 띄울 때는 `setup`처럼 Python을 내려받고 패키지를 설치하며, 준비되면 `Agent listening on /127.0.0.1:7070`을 출력합니다. SSH 세션이 끊겨도 계속 돌도록 `tmux` 안에서 띄우거나 systemd 서비스로 등록합니다.
@@ -201,7 +201,7 @@ JPYRUST_AGENT_TOKEN=$(cat ~/.jpyrust-agent-token) \
 User=you
 WorkingDirectory=/home/you/app
 EnvironmentFile=/home/you/.jpyrust-agent.env
-ExecStart=/usr/bin/java -jar /home/you/app/jpyrust-4.1.0.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
+ExecStart=/usr/bin/java -jar /home/you/app/jpyrust-4.1.1.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
 Restart=on-failure
 
 [Install]
