@@ -16,6 +16,7 @@ Java 애플리케이션에서 JPyRust를 설치하고, 초기화하고, 호출�
 - [멀티 인스턴스 사용법](#멀티-인스턴스-사용법)
 - [플랫폼별 참고사항](#플랫폼별-참고사항)
 - [Docker 이미지에 Python 미리 준비하기](#docker-이미지에-python-미리-준비하기)
+- [GPU 서버에서 워커 돌리기](#gpu-서버에서-워커-돌리기)
 - [벤치마크 직접 돌려보기](#벤치마크-직접-돌려보기)
 - [Python 작업 디버깅](#python-작업-디버깅)
 - [문제 해결](#문제-해결)
@@ -178,6 +179,60 @@ ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 - **JPyRust 버전을 애플리케이션 의존성과 같게 하세요.** 버전이 다르면 내장 requirements가 달라 다시 설치할 수 있습니다.
 - **직접 만든 작업:** 애플리케이션의 `moduleDir(...)`, `requirements(...)`와 같게 `--module-dir`, `--requirements`를 넘기세요.
 - **모델 파일은 포함되지 않습니다.** 내장 작업은 처음 쓸 때 가중치를 내려받습니다(YOLO·Whisper 가중치, `llm`의 Hugging Face 모델). 이미지에 복사하거나 볼륨으로 마운트하세요.
+
+## GPU 서버에서 워커 돌리기
+
+원격 워커(실험 기능)를 쓰면 애플리케이션은 노트북이나 일반 서버에서 돌리고, Python 작업은 SSH로 접속할 수 있는 GPU 머신에서 돌릴 수 있습니다. GPU 서버의 에이전트는 라이브러리와 같은 JAR이고, 연결은 SSH 터널을 거칩니다. 암호화와 로그인은 SSH가 맡습니다.
+
+**1. GPU 서버에서** Java 17 이상을 준비하고, 작업 모듈을 디렉터리(여기서는 `tasks/`)에 넣은 뒤 에이전트를 띄웁니다. 토큰은 본인만 읽을 수 있는 파일에 둡니다.
+
+```bash
+curl -fLO https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.0/jpyrust-4.1.0.jar
+umask 077 && openssl rand -hex 24 > ~/.jpyrust-agent-token
+JPYRUST_AGENT_TOKEN=$(cat ~/.jpyrust-agent-token) \
+  java -jar jpyrust-4.1.0.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
+```
+
+처음 띄울 때는 `setup`처럼 Python을 내려받고 패키지를 설치하며, 준비되면 `Agent listening on /127.0.0.1:7070`을 출력합니다. SSH 세션이 끊겨도 계속 돌도록 `tmux` 안에서 띄우거나 systemd 서비스로 등록합니다.
+
+```ini
+# /etc/systemd/system/jpyrust-agent.service
+[Service]
+User=you
+WorkingDirectory=/home/you/app
+EnvironmentFile=/home/you/.jpyrust-agent.env
+ExecStart=/usr/bin/java -jar /home/you/app/jpyrust-4.1.0.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`~/.jpyrust-agent.env`(권한 600)에 `JPYRUST_AGENT_TOKEN=...`을 적고 `sudo systemctl enable --now jpyrust-agent`를 실행합니다.
+
+**2. 내 머신에서** 포트를 포워딩합니다. `ServerAliveInterval`은 끊긴 연결을 1분 안에 알아차리게 하고, `ExitOnForwardFailure`는 로컬 포트가 이미 쓰이고 있으면 바로 종료하게 합니다.
+
+```bash
+ssh -N -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \
+    -L 7070:127.0.0.1:7070 you@gpu-server
+```
+
+**3. 애플리케이션에서** 서버의 토큰을 `JPYRUST_REMOTE_TOKEN`에 넣고 터널의 로컬 쪽에 연결합니다.
+
+```java
+try (JPyRustBridge bridge = new JPyRustBridge("detector")
+        .remote("127.0.0.1:7070", System.getenv("JPYRUST_REMOTE_TOKEN"))) {
+    bridge.initialize();
+    byte[] boxes = bridge.call("DETECT", image, "");
+}
+```
+
+Spring Boot 스타터에서는 `jpyrust.remote=127.0.0.1:7070`, `jpyrust.remote-token=${JPYRUST_REMOTE_TOKEN}`을 설정합니다.
+
+- **양쪽의 JPyRust 버전을 맞추세요.** 에이전트는 다른 프로토콜 버전의 클라이언트를 거부합니다.
+- **작업은 서버에 둡니다.** 작업 모듈을 import하고 requirements를 설치하는 것은 에이전트이고, 클라이언트는 작업 이름만 알면 됩니다.
+- **덜 보내세요.** 호출마다 네트워크를 두 번 건넙니다. 큰 중간 배열은 `put`과 `callRef`로 서버에 남기고, 애플리케이션에 필요한 것만 `fetch`하세요.
+- **`Could not reach the agent`**: 터널이 떠 있지 않거나 에이전트가 아직 시작 중입니다. **`wrong token`**: 클라이언트와 에이전트의 토큰이 다릅니다. **`No reply from the agent`**(`WorkerTimeoutException`): 에이전트가 응답을 멈췄습니다. 터널과 에이전트 로그를 확인하고, 작업이 길면 클라이언트에도 에이전트와 같은 `timeouts(...)`를 주세요.
 
 ## 벤치마크 직접 돌려보기
 

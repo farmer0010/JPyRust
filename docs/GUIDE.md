@@ -16,6 +16,7 @@ A hands-on guide to installing, initializing, and calling JPyRust from a Java ap
 - [Multi-Instance Usage](#multi-instance-usage)
 - [Platform Notes](#platform-notes)
 - [Preparing Python in a Docker Image](#preparing-python-in-a-docker-image)
+- [Running Workers on a GPU Server](#running-workers-on-a-gpu-server)
 - [Running the Benchmark Yourself](#running-the-benchmark-yourself)
 - [Debugging Python Tasks](#debugging-python-tasks)
 - [Troubleshooting](#troubleshooting)
@@ -178,6 +179,60 @@ The application then initializes with the same settings: `new JPyRustBridge("app
 - **Use the same JPyRust version** as the application's dependency. Another version can bundle different requirements and install again.
 - **Your own tasks:** pass `--module-dir` and `--requirements` the way the application sets `moduleDir(...)` and `requirements(...)`.
 - **Model files are not included.** The built-in tasks download weights on first use (YOLO and Whisper weights, Hugging Face models for `llm`). Copy them into the image or mount them as a volume.
+
+## Running Workers on a GPU Server
+
+Remote workers (experimental) let the application run on your laptop or an ordinary server while the Python tasks run on a machine with a GPU that you can reach over SSH. The agent on the GPU server is the same JAR as the library; the connection goes through an SSH tunnel, which does the encryption and the login.
+
+**1. On the GPU server**, with Java 17 or later, put your task modules in a directory (here `tasks/`) and start the agent. Keep the token in a file only you can read:
+
+```bash
+curl -fLO https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.1.0/jpyrust-4.1.0.jar
+umask 077 && openssl rand -hex 24 > ~/.jpyrust-agent-token
+JPYRUST_AGENT_TOKEN=$(cat ~/.jpyrust-agent-token) \
+  java -jar jpyrust-4.1.0.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
+```
+
+The first start downloads Python and installs the packages, as `setup` does; it prints `Agent listening on /127.0.0.1:7070` when it is ready. Run it inside `tmux` so it survives the SSH session, or as a systemd service:
+
+```ini
+# /etc/systemd/system/jpyrust-agent.service
+[Service]
+User=you
+WorkingDirectory=/home/you/app
+EnvironmentFile=/home/you/.jpyrust-agent.env
+ExecStart=/usr/bin/java -jar /home/you/app/jpyrust-4.1.0.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+with `JPYRUST_AGENT_TOKEN=...` in `~/.jpyrust-agent.env` (mode 600), then `sudo systemctl enable --now jpyrust-agent`.
+
+**2. On your machine**, forward the port. `ServerAliveInterval` makes SSH notice a dead connection within about a minute, and `ExitOnForwardFailure` stops it when the local port is taken:
+
+```bash
+ssh -N -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \
+    -L 7070:127.0.0.1:7070 you@gpu-server
+```
+
+**3. In the application**, copy the token from the server into `JPYRUST_REMOTE_TOKEN` and connect to the local end of the tunnel:
+
+```java
+try (JPyRustBridge bridge = new JPyRustBridge("detector")
+        .remote("127.0.0.1:7070", System.getenv("JPYRUST_REMOTE_TOKEN"))) {
+    bridge.initialize();
+    byte[] boxes = bridge.call("DETECT", image, "");
+}
+```
+
+or with the Spring Boot starter, `jpyrust.remote=127.0.0.1:7070` and `jpyrust.remote-token=${JPYRUST_REMOTE_TOKEN}`.
+
+- **Use the same JPyRust version on both sides.** The agent refuses a client that speaks another protocol version.
+- **Keep the tasks on the server.** The agent imports the task modules and installs the requirements; the client only needs task names.
+- **Send less.** Every call crosses the network twice. Keep large intermediate arrays on the server with `put` and `callRef`, and `fetch` only what the application needs.
+- **`Could not reach the agent`**: the tunnel is not running, or the agent has not finished starting. **`wrong token`**: the client's token differs from the agent's. **`No reply from the agent`** (`WorkerTimeoutException`): the agent stopped answering; check the tunnel and the agent's log, and give the client the same `timeouts(...)` as the agent when tasks run long.
 
 ## Running the Benchmark Yourself
 
