@@ -2,6 +2,7 @@
 
 * **Unreleased**
     * **Fix:** `NDArray.fromNpy` (and so results read back from a remote agent) throws `JPyRustException` for every malformed header. A non-numeric shape threw `NumberFormatException`, a version 2 header shorter than 12 bytes `IndexOutOfBoundsException`, negative dimensions were accepted, and a shape whose element count overflowed 64 bits wrapped around and could pass the size check. Found by a new Jazzer fuzz test, which also runs for five minutes in a weekly workflow.
+    * **Dependencies:** The `vision` extra pins ultralytics 8.4.254 instead of 8.4.250. The OpenTelemetry API the library compiles against is 1.69.1 (applications still bring their own), and the examples use Spring Boot 4.2.1 and Spring AI 2.1.1.
 
 * **v4.1.1**
     * **Fix:** A remote call or stream no longer waits forever when the agent stops answering without closing the connection, such as a server that lost power or a stalled SSH tunnel: after the bridge's task timeout plus 5 s it fails with `WorkerTimeoutException`. Remote connections also turn on TCP keepalive.
