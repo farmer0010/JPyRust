@@ -90,6 +90,40 @@ PY=~/.jpyrust/cache/cpython-3.12.16+20261110-aarch64-apple-darwin-install_only/p
 $PY benchmarks/latency_breakdown.py --java-p50 11.4   # J from ./gradlew :benchmarks:jmh -PjmhIncludes='CallLatencyBenchmark.jpyrust'
 ```
 
+## Calls with gaps between them
+
+Every number above comes from calls made back to back. With 10 ms between calls the same echo through the real worker took ten times longer on the Apple M5, because the cores and the worker sleep between calls:
+
+| Payload | p50, back to back | p50, 10 ms apart | p99, 10 ms apart |
+| --- | --- | --- | --- |
+| 16 B | 13.9 µs | 144.0 µs | 261.5 µs |
+| 64 KB | 17.9 µs | 145.9 µs | 328.0 µs |
+| 1 MB | 71.2 µs | 453.0 µs | 692.0 µs |
+
+Measured with `benchmarks/jrm-e1` in `local` mode (a Rust driver writing the `EXECUTE … SHMEM …` lines, no JVM), 20,000 samples back to back and 2,000 apart, on 2026-12-26. An application that calls a worker now and then should expect the right-hand columns.
+
+## Through a TCP agent (remote experiment E1)
+
+`benchmarks/jrm-e1` is the first measurement for running workers on another machine. An agent process receives each request over TCP straight into the shared memory the worker reads, sends the same line to the real `ai_worker.py` as the bridge does, and writes the worker's output back to the socket. Here the agent and the client ran on the same Mac over loopback (`TCP_NODELAY`, one connection), so the table is the cost the TCP layer and the extra process add, without a network:
+
+| Payload | p50 direct | p50 TCP | p99 TCP | p50 TCP, 10 ms apart |
+| --- | --- | --- | --- | --- |
+| 16 B | 13.9 µs | 27.1 µs | 35.8 µs | 264.6 µs |
+| 64 KB | 17.9 µs | 45.3 µs | 54.7 µs | 390.5 µs |
+| 1 MB | 71.2 µs | 186.4 µs | 423.2 µs | 1,177.6 µs |
+
+* The targets set for this step (16 B under 40 µs and 1 MB under 300 µs at p50, the same bytes back) are met; every reply was compared with what was sent.
+* There is no public API for this yet. It is an experiment: no authentication, one client, `ECHO` only.
+* A real network adds its round-trip time and the time to put the bytes on the wire (1 MB is 0.8 ms each way at 10 Gb/s), which is why keeping results on the GPU server and sending fewer bytes matters more than the transport.
+
+```bash
+cd benchmarks/jrm-e1 && cargo build --release && cd ../..
+PY=~/.jpyrust/cache/cpython-3.12.16+20261110-aarch64-apple-darwin-install_only/python/bin/python3
+benchmarks/jrm-e1/target/release/jrm-e1 local --root . --python $PY                 # direct, add --gap-us 10000 for gaps
+benchmarks/jrm-e1/target/release/jrm-e1 agent --root . --python $PY --listen 127.0.0.1:7071 &
+benchmarks/jrm-e1/target/release/jrm-e1 client --connect 127.0.0.1:7071           # TCP, add --gap-us 10000 for gaps
+```
+
 ## What this does and does not show
 
 * **Shown:** for in-machine calls, shared memory plus a pipe beats HTTP over loopback at every payload size measured, and `workers(n)` turns CPU-bound Python into multi-core throughput without a separate service.
