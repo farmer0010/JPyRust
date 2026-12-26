@@ -2,6 +2,7 @@
 
 * **Unreleased**
     * **Feature:** `put` and `callRef` take arrays up to 2 GB instead of 256 MB (on Linux, at most half of the free space in `/dev/shm`). After one result over 256 MB, the worker's next `callRef` writes into shared memory of that size instead of a file; for a 300 MB array on an Apple M5 a call took 140–147 ms instead of 184 ms. Buffers over 256 MB are freed on close instead of kept for reuse.
+    * **Security:** Each GitHub release carries a signed SLSA build provenance (`jpyrust-<version>.intoto.jsonl`) for its JAR, native libraries and SBOMs, made by `actions/attest-build-provenance` in the tag build. `gh attestation verify <file> -R farmer0010/JPyRust` checks a download ([SECURITY.md](SECURITY.md)).
 
 * **v4.0.0**
     * **Breaking:** The default Python is CPython 3.12 instead of 3.11 (`pythonVersion`, `jpyrust.python-version`). Each instance downloads 3.12 and rebuilds its venv on the first `initialize()` after the upgrade, and task code runs on 3.12, which removed `distutils`, `imp`, `asynchat`, `asyncore` and `smtpd`. Set `pythonVersion("3.11")` to keep 3.11, which stays supported with the same pins. See [Migrating to 4.0.0](COMPATIBILITY.md#migrating-to-400).
