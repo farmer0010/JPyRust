@@ -1,4 +1,4 @@
-torch==2.14.1
+torch==2.16.0
 numpy==2.4.6
 transformers==5.27.1
 tokenizers==0.23.3
