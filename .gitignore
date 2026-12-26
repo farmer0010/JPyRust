@@ -145,3 +145,5 @@ error_*.log
 # Gemini/AI Agent Artifacts
 # =====================
 .gemini/
+
+.cifuzz-corpus/

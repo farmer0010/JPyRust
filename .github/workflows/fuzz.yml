@@ -1,0 +1,35 @@
+name: Fuzz
+
+on:
+  schedule:
+    - cron: "17 4 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  npy-header:
+    name: Fuzz the .npy header parser
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Java
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+
+    - name: Fuzz for five minutes
+      env:
+        JAZZER_FUZZ: "1"
+        JAZZER_MAX_DURATION: "5m"
+      run: .github/scripts/gradle-retry.sh :java-api:test --tests com.jpyrust.NDArrayFuzzTest --console=plain
+
+    - name: Keep the input that failed
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: fuzz-finding
+        path: java-api/src/test/resources/com/jpyrust/NDArrayFuzzTestInputs/

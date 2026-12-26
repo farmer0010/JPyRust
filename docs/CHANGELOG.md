@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Fix:** `NDArray.fromNpy` (and so results read back from a remote agent) throws `JPyRustException` for every malformed header. A non-numeric shape threw `NumberFormatException`, a version 2 header shorter than 12 bytes `IndexOutOfBoundsException`, negative dimensions were accepted, and a shape whose element count overflowed 64 bits wrapped around and could pass the size check. Found by a new Jazzer fuzz test, which also runs for five minutes in a weekly workflow.
+
 * **v4.1.1**
     * **Fix:** A remote call or stream no longer waits forever when the agent stops answering without closing the connection, such as a server that lost power or a stalled SSH tunnel: after the bridge's task timeout plus 5 s it fails with `WorkerTimeoutException`. Remote connections also turn on TCP keepalive.
     * **Security:** The Dockerfiles pin their base images by digest (Dependabot now updates them), and CI installs the Python test dependencies from `python-core/tests/requirements.txt` with `--require-hashes`. SECURITY.md links the private report form directly.

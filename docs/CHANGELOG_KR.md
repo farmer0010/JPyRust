@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **수정:** `NDArray.fromNpy`(원격 에이전트에서 받은 결과를 읽을 때도 씀)가 잘못된 헤더에 모두 `JPyRustException`을 던집니다. 숫자가 아닌 shape는 `NumberFormatException`을, 12바이트보다 짧은 버전 2 헤더는 `IndexOutOfBoundsException`을 그대로 냈고, 음수 차원은 받아들였으며, 원소 수가 64비트를 넘는 shape는 값이 돌아 크기 검사를 통과할 수 있었습니다. 새 Jazzer 퍼즈 테스트가 찾았고, 이 테스트는 매주 워크플로에서 5분씩 돕니다.
+
 * **v4.1.1**
     * **수정:** 에이전트가 연결을 닫지 않은 채 응답을 멈추면(서버 전원이 꺼지거나 SSH 터널이 멈춘 경우) 원격 호출과 스트림이 영원히 기다리던 문제를 고쳤습니다. 이제 브리지의 작업 시간 제한에 5초를 더한 시간이 지나면 `WorkerTimeoutException`으로 실패합니다. 원격 연결은 TCP keepalive도 켭니다.
     * **보안:** Dockerfile의 베이스 이미지를 digest로 고정하고(Dependabot이 갱신), CI는 Python 테스트 의존성을 `python-core/tests/requirements.txt`에서 `--require-hashes`로 설치합니다. SECURITY.md에서 비공개 보고 양식으로 바로 연결합니다.

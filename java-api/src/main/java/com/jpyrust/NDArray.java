@@ -150,7 +150,12 @@ public final class NDArray {
             throw new JPyRustException("Not a NumPy .npy array (" + npy.length + " bytes)");
         }
         Header header = parseHeader(npy);
-        long expected = (long) count(header.shape) * header.dtype.itemSize;
+        long expected;
+        try {
+            expected = (long) count(header.shape) * header.dtype.itemSize;
+        } catch (ArithmeticException e) {
+            throw new JPyRustException("Array shape " + shapeTuple(header.shape) + " has more than 2^31 elements");
+        }
         if (npy.length - header.dataOffset != expected) {
             throw new JPyRustException("Array data is " + (npy.length - header.dataOffset) + " bytes, expected " + expected);
         }
@@ -161,10 +166,13 @@ public final class NDArray {
     }
 
     static Header parseHeader(byte[] npy) {
-        int major = npy[6];
+        int major = npy.length > 6 ? npy[6] : 0;
+        int headerStart = major == 1 ? 10 : 12;
+        if (npy.length < headerStart) {
+            throw new JPyRustException("Malformed .npy header: " + npy.length + " bytes");
+        }
         ByteBuffer header = ByteBuffer.wrap(npy).order(ByteOrder.LITTLE_ENDIAN);
         int headerLength = major == 1 ? Short.toUnsignedInt(header.getShort(8)) : header.getInt(8);
-        int headerStart = major == 1 ? 10 : 12;
         if (headerLength < 0 || headerLength > MAX_HEADER_BYTES || headerStart + headerLength > npy.length) {
             throw new JPyRustException("Malformed .npy header: " + headerLength + " bytes");
         }
@@ -173,11 +181,20 @@ public final class NDArray {
         if (group(FORTRAN, dict).equals("True")) {
             throw new JPyRustException("Fortran-ordered arrays are not supported; use numpy.ascontiguousarray");
         }
-        int[] shape = Arrays.stream(shapeOf(dict).split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .mapToInt(Integer::parseInt)
-                .toArray();
+        String tuple = shapeOf(dict);
+        int[] shape;
+        try {
+            shape = Arrays.stream(tuple.split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .mapToInt(Integer::parseInt)
+                    .toArray();
+        } catch (NumberFormatException e) {
+            throw new JPyRustException("Malformed .npy shape: (" + tuple + ")");
+        }
+        if (Arrays.stream(shape).anyMatch(dimension -> dimension < 0)) {
+            throw new JPyRustException("Malformed .npy shape: (" + tuple + ")");
+        }
         int offset = headerStart + headerLength;
         return new Header(dtype, shape, offset);
     }
@@ -354,7 +371,7 @@ public final class NDArray {
     private static int count(int[] shape) {
         long total = 1;
         for (int dim : shape) {
-            total *= dim;
+            total = Math.multiplyExact(total, dim);
         }
         return Math.toIntExact(total);
     }

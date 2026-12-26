@@ -37,6 +37,7 @@ dependencies {
     testImplementation("io.opentelemetry:opentelemetry-sdk:1.69.1")
     testImplementation("io.opentelemetry:opentelemetry-sdk-testing:1.69.1")
     testImplementation("org.apache.arrow:arrow-vector:20.0.0")
+    testImplementation("com.code-intelligence:jazzer-junit:0.30.0")
     testRuntimeOnly("org.apache.arrow:arrow-memory-unsafe:20.0.0")
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
