@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Security:** Each GitHub release carries a signed SLSA build provenance (`jpyrust-<version>.intoto.jsonl`) for its JAR, native libraries and SBOMs, made by `actions/attest-build-provenance` in the tag build. `gh attestation verify <file> -R farmer0010/JPyRust` checks a download ([SECURITY.md](SECURITY.md)).
+
 * **v4.0.0**
     * **Breaking:** The default Python is CPython 3.12 instead of 3.11 (`pythonVersion`, `jpyrust.python-version`). Each instance downloads 3.12 and rebuilds its venv on the first `initialize()` after the upgrade, and task code runs on 3.12, which removed `distutils`, `imp`, `asynchat`, `asyncore` and `smtpd`. Set `pythonVersion("3.11")` to keep 3.11, which stays supported with the same pins. See [Migrating to 4.0.0](COMPATIBILITY.md#migrating-to-400).
     * **Feature (experimental):** `put(NDArray)` and `callRef(task, ArrayRef, args)` keep arrays in shared memory between calls and return an `ArrayRef`, so a chain of calls passes handles instead of copying the array each time. Any worker reads the same memory, it survives worker restarts, and `fetch` copies all or part of it to Java. Arrays are limited to 256 MB. The API may change.
