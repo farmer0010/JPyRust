@@ -3,6 +3,7 @@ package com.jpyrust;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.code_intelligence.jazzer.api.FuzzedDataProvider;
 import com.code_intelligence.jazzer.junit.FuzzTest;
 import java.util.Arrays;
 import org.junit.jupiter.api.condition.DisabledIf;
@@ -11,7 +12,8 @@ import org.junit.jupiter.api.condition.DisabledIf;
 class NDArrayFuzzTest {
 
     @FuzzTest(maxDuration = "60s")
-    void npyBytesGiveAnArrayOrJPyRustException(byte[] input) {
+    void npyBytesGiveAnArrayOrJPyRustException(FuzzedDataProvider data) {
+        byte[] input = data.consumeRemainingAsBytes();
         NDArray array;
         try {
             array = NDArray.fromNpy(input);
