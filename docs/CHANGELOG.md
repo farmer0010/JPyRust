@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Tests:** The `.npy` fuzz test takes Jazzer's `FuzzedDataProvider`, the form OpenSSF Scorecard recognizes as Java fuzzing; it feeds the parser the same bytes as before.
+
 * **v4.2.0**
     * **Feature:** `callAll(task, inputs, args)` runs a task on a list of inputs and returns the results in order. With `remote(...)` the whole list goes to the agent and back in one round trip, and the agent spreads it over its workers: with 5 ms of network delay, 100 calls of 16 bytes took 13–18 ms instead of 757–775 ms. Locally it runs the calls across the workers like `callAsync`.
     * **Fix:** `callAsync`, and so `Batcher`, threw `NullPointerException` on a bridge set up with `remote(...)`, and `close()` left that bridge's async threads running.
