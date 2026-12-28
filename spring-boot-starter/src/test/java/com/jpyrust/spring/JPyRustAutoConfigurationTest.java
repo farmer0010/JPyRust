@@ -89,7 +89,8 @@ class JPyRustAutoConfigurationTest {
                 runner.withPropertyValues(
                                 "jpyrust.instance-id=spring-remote",
                                 "jpyrust.remote=127.0.0.1:" + agent.address().getPort(),
-                                "jpyrust.remote-token=" + token)
+                                "jpyrust.remote-token=" + token,
+                                "jpyrust.remote-compression=true")
                         .run(context -> {
                             JPyRustTemplate template = context.getBean(JPyRustTemplate.class);
                             assertThat(template.call("ECHO", "over the agent")).isEqualTo("over the agent");

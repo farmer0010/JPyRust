@@ -33,6 +33,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `threads(int count)` | 1 | Calls each worker process runs at the same time, on that many Python threads sharing the process's modules and models. `workers(2).threads(4)` takes up to 8 calls at once in 2 processes. See [Threads in a worker](#threads-in-a-worker). |
 | `spinWait(Duration window)` | 0 (off) | How long the caller, the bridge's reader thread and the worker keep checking for the next message before they sleep, up to 10 ms. Cuts a small call from about 12 to 7.5 µs on an Apple M5 when calls follow each other closely. Linux and macOS only, and only with `threads(1)`. See [Spin waiting](#spin-waiting). |
 | `remote(String hostAndPort, String token)` | none | Runs calls on the workers of a `java -jar jpyrust.jar agent` on another machine instead of starting Python here. Experimental. See [Remote workers](#remote-workers-experimental). |
+| `remoteCompression(boolean enabled)` | `false` | Compresses the data of `remote(...)` calls in both directions, skipping data that does not shrink. Worth it on links slower than about 50 Mbit/s with text, JSON or images; slower on a fast link. Needs an agent of this version or later. See [Remote workers](#remote-workers-experimental). |
 | `devices(String... devices)` | none | One worker per entry, each pinned to a device: `"cuda:N"` sets `CUDA_VISIBLE_DEVICES=N` for that worker (the task always sees `cuda:0`), `"mps"` runs on the Apple Silicon GPU (repeat it for several workers sharing that GPU), `"cpu"` hides every GPU. Replaces `workers(n)`; the later of the two calls wins. |
 | `torch(String build)` | `"default"` | Which torch build pip installs when the requirements include `torch`: `"default"` (PyPI), `"cpu"`, a CUDA build such as `"cu121"`, a ROCm build such as `"rocm6.2"`, or `"auto"` (the newest CUDA build the NVIDIA driver supports and that is published for the pinned torch version; `cpu` without an NVIDIA GPU; `default` on macOS). A change rebuilds the venv. |
 | `timeouts(Duration startup, Duration task)` | 600 s, 300 s | Startup covers interpreter start and module import (model loading). A task that exceeds its timeout kills the worker. |
@@ -94,6 +95,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("detector").remote("127.0.0.1:7070
 * `callAll` sends many inputs to the agent in one round trip ([Batching](#batching)); `callAsync` and `Batcher` work remotely too.
 * `put` and `callRef` keep arrays on the agent's machine: a chain of calls sends only the first input and whatever `fetch` reads back, so a model's intermediate results never cross the network. An `ArrayRef` from a remote bridge works only with that bridge. When all of the bridge's connections to the agent are gone (it closed, or the network dropped), the agent frees its arrays and their `ArrayRef`s stop working.
 * Errors arrive as the same exceptions: a Python error is a `TaskFailedException` with the same message, and a crashed or timed-out worker on the server is a `WorkerCrashedException` or `WorkerTimeoutException`. A lost connection fails the call in progress with `WorkerCrashedException`; the next call connects again. If the agent sends nothing for the bridge's task timeout plus 5 s (a server that went away without closing the connection, or a tunnel that stalled), the call fails with `WorkerTimeoutException` instead of waiting forever; give the client the same `timeouts(...)` as the agent when tasks run long.
+* `remoteCompression(true)` compresses each payload of 1 KB or more with Deflater's fastest level, unless its first 64 KB keep more than 90% of their size; error messages and small payloads go as they are. Through an SSH tunnel limited to 10 Mbit/s, 1 MB of JSON came back 3.2× faster and an 8-bit image 1.3×, while float32 arrays from computations do not shrink and stayed within 1–5%; without a limit every kind was slower ([E3](BENCHMARKS.md#compressing-remote-calls-on-a-slow-link-experiment-e3)). An agent older than this version refuses a compressing client with `protocol version 2 is not supported`.
 * Over loopback on an Apple M5, through the agent and back: 16 bytes 34.8 µs, 64 KB 62.3 µs and 1 MB 293.8 µs at p50, against 11.9, 18.4 and 82.9 µs for a local bridge. A real network adds its round trip and the time to send the bytes (1 MB is about 0.8 ms each way at 10 Gb/s), so send the GPU server small inputs where you can.
 
 ## Calling tasks
@@ -393,6 +395,7 @@ Every setting that depends on the machine can be set when the application starts
 | `jpyrust.threads` | `JPYRUST_THREADS` | `threads(...)` |
 | `jpyrust.spin-wait-micros` | `JPYRUST_SPIN_WAIT_MICROS` | `spinWait(...)`, in microseconds |
 | `jpyrust.remote`, `jpyrust.remote-token` | `JPYRUST_REMOTE`, `JPYRUST_REMOTE_TOKEN` | `remote(...)` |
+| `jpyrust.remote-compression` (`true`/`false`) | `JPYRUST_REMOTE_COMPRESSION` | `remoteCompression(...)` |
 | `jpyrust.llm-backend` | `JPYRUST_LLM_BACKEND` | `llmBackend(...)` |
 
 ```bash
@@ -482,6 +485,7 @@ jpyrust:
 | `jpyrust.embedding-model` | none | `embeddingModel(...)` |
 | `jpyrust.spin-wait` | `0` | `spinWait(Duration)` |
 | `jpyrust.remote`, `jpyrust.remote-token` | none | `remote(...)` |
+| `jpyrust.remote-compression` | `false` | `remoteCompression(boolean)` |
 
 Inject `JPyRustTemplate` for `call(...)` and `callAsync(...)`. With Micrometer on the classpath every call records the timer `jpyrust.calls` (tags `task`, `outcome`), and with Actuator `/actuator/health` gets a `jpyRust` component that sends `STATUS` to a worker.
 

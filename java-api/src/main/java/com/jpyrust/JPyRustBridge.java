@@ -74,6 +74,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     private Duration spinWait = Duration.ZERO;
     private String remoteAddress;
     private String remoteToken;
+    private boolean remoteCompression;
     private RemoteWorkers remote;
     private final List<JPyRustBridge> extraWorkers = new ArrayList<>();
     private BlockingQueue<JPyRustBridge> idleWorkers;
@@ -198,6 +199,12 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    public synchronized JPyRustBridge remoteCompression(boolean enabled) {
+        requireNotInitialized("remoteCompression");
+        this.remoteCompression = enabled;
+        return this;
+    }
+
     public synchronized JPyRustBridge workers(int count) {
         requireNotInitialized("workers");
         if (count < 1) {
@@ -262,6 +269,8 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         if (remoteOverride.isPresent()) {
             remote(remoteOverride.get().trim(), override("jpyrust.remote-token", "JPYRUST_REMOTE_TOKEN").orElse(remoteToken));
         }
+        override("jpyrust.remote-compression", "JPYRUST_REMOTE_COMPRESSION")
+                .ifPresent(value -> remoteCompression(Boolean.parseBoolean(value.trim())));
         override("jpyrust.spin-wait-micros", "JPYRUST_SPIN_WAIT_MICROS")
                 .ifPresent(value -> spinWait(Duration.ofNanos(Long.parseLong(value.trim()) * 1000)));
     }
@@ -321,7 +330,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             if (remoteAddress != null) {
                 lifecycleLock.writeLock().lock();
                 try {
-                    remote = RemoteWorkers.connect(remoteAddress, remoteToken, taskTimeout);
+                    remote = RemoteWorkers.connect(remoteAddress, remoteToken, taskTimeout, remoteCompression);
                     initialized = true;
                 } finally {
                     lifecycleLock.writeLock().unlock();

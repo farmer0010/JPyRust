@@ -26,21 +26,24 @@ final class RemoteWorkers implements AutoCloseable {
     private final InetSocketAddress address;
     private final byte[] token;
     private final int replyTimeoutMs;
+    private final boolean compressed;
     private final long session = new SecureRandom().nextLong();
     private final ConcurrentLinkedDeque<Connection> idle = new ConcurrentLinkedDeque<>();
     private volatile boolean closed;
 
-    private RemoteWorkers(InetSocketAddress address, byte[] token, Duration taskTimeout) {
+    private RemoteWorkers(InetSocketAddress address, byte[] token, Duration taskTimeout, boolean compressed) {
         this.address = address;
         this.token = token;
+        this.compressed = compressed;
         this.replyTimeoutMs = (int) Math.min(Integer.MAX_VALUE, taskTimeout.plus(REPLY_MARGIN).toMillis());
     }
 
-    static RemoteWorkers connect(String hostAndPort, String token, Duration taskTimeout) {
+    static RemoteWorkers connect(String hostAndPort, String token, Duration taskTimeout, boolean compressed) {
         int colon = hostAndPort.lastIndexOf(':');
         InetSocketAddress address = new InetSocketAddress(hostAndPort.substring(0, colon),
                 Integer.parseInt(hostAndPort.substring(colon + 1)));
-        RemoteWorkers workers = new RemoteWorkers(address, token.getBytes(StandardCharsets.UTF_8), taskTimeout);
+        RemoteWorkers workers = new RemoteWorkers(address, token.getBytes(StandardCharsets.UTF_8), taskTimeout,
+                compressed);
         workers.idle.add(workers.open());
         return workers;
     }
@@ -52,7 +55,7 @@ final class RemoteWorkers implements AutoCloseable {
         try {
             send(connection, RemoteProtocol.CALL, task, metadata, input);
             kind = connection.in.readByte();
-            payload = RemoteProtocol.readBytes(connection.in, Integer.MAX_VALUE - 8);
+            payload = readPayload(connection.in, kind);
         } catch (IOException e) {
             connection.close();
             throw lost(task, e);
@@ -85,15 +88,14 @@ final class RemoteWorkers implements AutoCloseable {
                 RemoteProtocol.writeText(out, metadata);
                 out.writeInt(part.size());
                 for (byte[] input : part) {
-                    out.writeInt(input.length);
-                    out.write(input);
+                    RemoteProtocol.writeData(out, input, compressed);
                 }
             }, in -> {
                 int count = in.readInt();
                 List<Object> results = new ArrayList<>(count);
                 for (int i = 0; i < count; i++) {
                     byte kind = in.readByte();
-                    byte[] payload = RemoteProtocol.readBytes(in, Integer.MAX_VALUE - 8);
+                    byte[] payload = readPayload(in, kind);
                     results.add(kind == RemoteProtocol.OK ? payload
                             : RemoteProtocol.exceptionOf(kind, new String(payload, StandardCharsets.UTF_8)));
                 }
@@ -106,8 +108,7 @@ final class RemoteWorkers implements AutoCloseable {
     ArrayRef put(byte[] npy) {
         return exchange("put", out -> {
             out.writeByte(RemoteProtocol.PUT);
-            out.writeInt(npy.length);
-            out.write(npy);
+            RemoteProtocol.writeData(out, npy, compressed);
         }, this::readRef);
     }
 
@@ -126,7 +127,7 @@ final class RemoteWorkers implements AutoCloseable {
             out.writeLong(id);
             out.writeLong(offset);
             out.writeInt(length);
-        }, in -> RemoteProtocol.readBytes(in, Integer.MAX_VALUE - 8));
+        }, in -> RemoteProtocol.readData(in, Integer.MAX_VALUE - 8, compressed));
     }
 
     void free(long id) {
@@ -140,6 +141,12 @@ final class RemoteWorkers implements AutoCloseable {
             }, in -> null);
         } catch (RuntimeException ignored) {
         }
+    }
+
+    private byte[] readPayload(DataInputStream in, byte kind) throws IOException {
+        return kind == RemoteProtocol.OK || kind == RemoteProtocol.CHUNK
+                ? RemoteProtocol.readData(in, Integer.MAX_VALUE - 8, compressed)
+                : RemoteProtocol.readBytes(in, Integer.MAX_VALUE - 8);
     }
 
     private ArrayRef readRef(DataInputStream in) throws IOException {
@@ -199,13 +206,12 @@ final class RemoteWorkers implements AutoCloseable {
         }
     }
 
-    private static void send(Connection connection, byte op, String task, String metadata, byte[] input)
+    private void send(Connection connection, byte op, String task, String metadata, byte[] input)
             throws IOException {
         connection.out.writeByte(op);
         RemoteProtocol.writeText(connection.out, task);
         RemoteProtocol.writeText(connection.out, metadata);
-        connection.out.writeInt(input.length);
-        connection.out.write(input);
+        RemoteProtocol.writeData(connection.out, input, compressed);
         connection.out.flush();
     }
 
@@ -231,7 +237,7 @@ final class RemoteWorkers implements AutoCloseable {
             byte[] payload;
             try {
                 kind = connection.in.readByte();
-                payload = kind == RemoteProtocol.END ? null : RemoteProtocol.readBytes(connection.in, Integer.MAX_VALUE - 8);
+                payload = kind == RemoteProtocol.END ? null : readPayload(connection.in, kind);
             } catch (IOException e) {
                 connection.close();
                 throw finish(lost(task, e));
@@ -292,10 +298,13 @@ final class RemoteWorkers implements AutoCloseable {
             socket.connect(address, CONNECT_TIMEOUT_MS);
             Connection connection = new Connection(socket);
             connection.out.writeInt(RemoteProtocol.MAGIC);
-            connection.out.writeInt(RemoteProtocol.VERSION);
+            connection.out.writeInt(compressed ? RemoteProtocol.VERSION_WITH_FLAGS : RemoteProtocol.VERSION);
             connection.out.writeInt(token.length);
             connection.out.write(token);
             connection.out.writeLong(session);
+            if (compressed) {
+                connection.out.writeByte(RemoteProtocol.FLAG_COMPRESSION);
+            }
             connection.out.flush();
             socket.setSoTimeout(CONNECT_TIMEOUT_MS);
             byte reply = connection.in.readByte();

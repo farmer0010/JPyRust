@@ -323,6 +323,39 @@ public class RemoteWorkersTest {
     }
 
     @Test
+    public void compressedConnectionsCarryEveryKindOfRequest() throws Exception {
+        try (JPyRustBridge packed = new JPyRustBridge("remote_packed").remote(address(), TOKEN).remoteCompression(true)) {
+            packed.initialize();
+            byte[] text = "the quick brown fox jumps over the lazy dog ".repeat(50_000).getBytes(StandardCharsets.UTF_8);
+            byte[] noise = new byte[1 << 20];
+            new Random(5).nextBytes(noise);
+            for (byte[] input : List.of(text, noise, new byte[] {7}, new byte[0])) {
+                assertArrayEquals(input, packed.call("ECHO", input, ""));
+            }
+            List<byte[]> results = packed.callAll("ECHO", List.of(text, noise, new byte[] {1}), "");
+            assertArrayEquals(text, results.get(0));
+            assertArrayEquals(noise, results.get(1));
+            TaskFailedException failure = assertThrows(TaskFailedException.class,
+                    () -> packed.callAll("PICKY", List.of(text, new byte[] {0}), ""));
+            assertTrue(failure.getMessage().startsWith("item 1: ERROR ValueError: zero"), failure.getMessage());
+            byte[] words = "a bb ccc ".repeat(1000).getBytes(StandardCharsets.UTF_8);
+            try (Stream<byte[]> chunks = packed.callStream("WORDS", words, "")) {
+                assertEquals(3000, chunks.count());
+            }
+            float[] values = new float[1 << 18];
+            for (int i = 0; i < values.length; i++) {
+                values[i] = i % 7;
+            }
+            try (ArrayRef input = packed.put(NDArray.of(values, values.length));
+                    ArrayRef doubled = packed.callRef("DOUBLE", input, "")) {
+                float[] back = doubled.fetch().toFloatArray();
+                assertEquals(12f, back[6]);
+                assertEquals(values.length, back.length);
+            }
+        }
+    }
+
+    @Test
     public void localOnlyFeaturesAndBadSettingsAreRejected() {
         assertThrows(IllegalArgumentException.class, () -> new JPyRustBridge("bad").remote("no-port", TOKEN));
         assertThrows(IllegalArgumentException.class, () -> new JPyRustBridge("bad").remote("127.0.0.1:1", ""));

@@ -51,7 +51,8 @@ public class JPyRustAutoConfiguration {
         }
         properties.getModuleDirs().forEach(bridge::moduleDir);
         if (properties.getRemote() != null) {
-            bridge.remote(properties.getRemote(), properties.getRemoteToken());
+            bridge.remote(properties.getRemote(), properties.getRemoteToken())
+                    .remoteCompression(properties.isRemoteCompression());
         }
         if (properties.getWorkDir() != null) {
             bridge.initialize(properties.getWorkDir());

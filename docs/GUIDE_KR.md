@@ -232,6 +232,7 @@ Spring Boot 스타터에서는 `jpyrust.remote=127.0.0.1:7070`, `jpyrust.remote-
 - **양쪽의 JPyRust 버전을 맞추세요.** 에이전트는 다른 프로토콜 버전의 클라이언트를 거부합니다.
 - **작업은 서버에 둡니다.** 작업 모듈을 import하고 requirements를 설치하는 것은 에이전트이고, 클라이언트는 작업 이름만 알면 됩니다.
 - **덜 보내세요.** 호출마다 네트워크를 두 번 건넙니다. 큰 중간 배열은 `put`과 `callRef`로 서버에 남기고, 애플리케이션에 필요한 것만 `fetch`하세요.
+- **느린 회선에서는 압축하세요.** 약 50Mbit/s보다 느리면 `remoteCompression(true)`(스타터: `jpyrust.remote-compression=true`)로 텍스트, JSON, 이미지가 더 빨리 건너갑니다. 10Mbit/s에서 1MB JSON이 3.2배 빨리 돌아왔습니다. 빠른 회선에서는 양쪽 CPU 시간만 들므로 끄세요([측정](BENCHMARKS.md#compressing-remote-calls-on-a-slow-link-experiment-e3)).
 - **`Could not reach the agent`**: 터널이 떠 있지 않거나 에이전트가 아직 시작 중입니다. **`wrong token`**: 클라이언트와 에이전트의 토큰이 다릅니다. **`No reply from the agent`**(`WorkerTimeoutException`): 에이전트가 응답을 멈췄습니다. 터널과 에이전트 로그를 확인하고, 작업이 길면 클라이언트에도 에이전트와 같은 `timeouts(...)`를 주세요.
 
 ## 벤치마크 직접 돌려보기
