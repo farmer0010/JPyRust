@@ -1,6 +1,6 @@
 # 변경 이력
 
-* **Unreleased**
+* **v4.2.1**
     * **테스트:** `.npy` 퍼즈 테스트가 Jazzer의 `FuzzedDataProvider`를 받습니다. OpenSSF Scorecard가 Java 퍼징으로 인식하는 형태이고, 파서에는 전과 같은 바이트가 들어갑니다.
     * **테스트:** Rust 브리지의 `DONE`/`CHUNK` 응답 파서에 임의의 워커 출력을 넣는 `cargo-fuzz` 타깃(`rust-bridge/fuzz`, `worker_reply`)을 더했습니다. 워커 출력 리더와 같은 방식으로 줄을 나누고 디코딩하며, 주간 Fuzz 워크플로가 5분씩 돌립니다.
 
