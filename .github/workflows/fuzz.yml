@@ -33,3 +33,25 @@ jobs:
       with:
         name: fuzz-finding
         path: java-api/src/test/resources/com/jpyrust/NDArrayFuzzTestInputs/
+
+  worker-reply:
+    name: Fuzz the worker reply parser
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Install nightly Rust and cargo-fuzz
+      run: |
+        rustup toolchain install nightly --profile minimal
+        cargo install cargo-fuzz --version 0.13.2 --locked
+
+    - name: Fuzz for five minutes
+      working-directory: rust-bridge
+      run: cargo +nightly fuzz run worker_reply -- -max_total_time=300
+
+    - name: Keep the input that failed
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: rust-fuzz-finding
+        path: rust-bridge/fuzz/artifacts/

@@ -2,6 +2,7 @@
 
 * **Unreleased**
     * **테스트:** `.npy` 퍼즈 테스트가 Jazzer의 `FuzzedDataProvider`를 받습니다. OpenSSF Scorecard가 Java 퍼징으로 인식하는 형태이고, 파서에는 전과 같은 바이트가 들어갑니다.
+    * **테스트:** Rust 브리지의 `DONE`/`CHUNK` 응답 파서에 임의의 워커 출력을 넣는 `cargo-fuzz` 타깃(`rust-bridge/fuzz`, `worker_reply`)을 더했습니다. 워커 출력 리더와 같은 방식으로 줄을 나누고 디코딩하며, 주간 Fuzz 워크플로가 5분씩 돌립니다.
 
 * **v4.2.0**
     * **기능:** `callAll(task, inputs, args)`가 입력 목록에 작업을 돌리고 결과를 순서대로 돌려줍니다. `remote(...)`에서는 목록 전체가 한 번의 왕복으로 에이전트에 갔다 오고, 에이전트가 워커들에 나눠 돌립니다. 네트워크 지연이 5ms일 때 16바이트 호출 100번이 757~775ms에서 13~18ms로 줄었습니다. 로컬에서는 `callAsync`처럼 워커들에 나눠 돌립니다.

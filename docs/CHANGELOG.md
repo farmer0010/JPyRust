@@ -2,6 +2,7 @@
 
 * **Unreleased**
     * **Tests:** The `.npy` fuzz test takes Jazzer's `FuzzedDataProvider`, the form OpenSSF Scorecard recognizes as Java fuzzing; it feeds the parser the same bytes as before.
+    * **Tests:** A `cargo-fuzz` target (`rust-bridge/fuzz`, `worker_reply`) feeds the Rust bridge's `DONE`/`CHUNK` reply parser arbitrary worker output, split and decoded the way the worker reader does; the weekly Fuzz workflow runs it for five minutes.
 
 * **v4.2.0**
     * **Feature:** `callAll(task, inputs, args)` runs a task on a list of inputs and returns the results in order. With `remote(...)` the whole list goes to the agent and back in one round trip, and the agent spreads it over its workers: with 5 ms of network delay, 100 calls of 16 bytes took 13–18 ms instead of 757–775 ms. Locally it runs the calls across the workers like `callAsync`.
