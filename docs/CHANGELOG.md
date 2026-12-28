@@ -1,6 +1,6 @@
 # Changelog
 
-* **Unreleased**
+* **v4.3.0**
     * **Feature:** `remoteCompression(true)` (starter: `jpyrust.remote-compression`) compresses the data of `remote(...)` calls in both directions with Deflater's fastest level, and sends a payload as it is when its first 64 KB do not shrink below 90%. Through an SSH tunnel limited to 10 Mbit/s, 1 MB of JSON came back 3.2× faster and an 8-bit image 1.3×; float32 arrays from computations stayed within 1–5%. It is off by default because on a fast link it is slower. A compressing client needs an agent of this version or later; clients that leave it off still connect to older agents.
 
 * **v4.2.1**
