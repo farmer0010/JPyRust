@@ -31,6 +31,7 @@ public class JPyRustProperties {
     private Duration spinWait = Duration.ZERO;
     private String remote;
     private String remoteToken;
+    private boolean remoteCompression;
 
     public String getInstanceId() {
         return instanceId;
@@ -206,5 +207,13 @@ public class JPyRustProperties {
 
     public void setRemoteToken(String remoteToken) {
         this.remoteToken = remoteToken;
+    }
+
+    public boolean isRemoteCompression() {
+        return remoteCompression;
+    }
+
+    public void setRemoteCompression(boolean remoteCompression) {
+        this.remoteCompression = remoteCompression;
     }
 }

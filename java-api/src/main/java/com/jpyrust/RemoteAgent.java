@@ -34,6 +34,9 @@ public final class RemoteAgent implements AutoCloseable {
     private final Map<Long, Session> sessions = new ConcurrentHashMap<>();
     private final AtomicLong nextRef = new AtomicLong(1);
 
+    private record Hello(long session, boolean compressed) {
+    }
+
     private static final class Session {
         final Map<Long, ArrayRef> refs = new ConcurrentHashMap<>();
         int connections;
@@ -97,10 +100,12 @@ public final class RemoteAgent implements AutoCloseable {
             socket.setSoTimeout(HELLO_TIMEOUT_MS);
             DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream(), 1 << 16));
             DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream(), 1 << 16));
-            sessionId = accepted(in, out);
-            if (sessionId == null) {
+            Hello hello = accepted(in, out);
+            if (hello == null) {
                 return;
             }
+            sessionId = hello.session();
+            boolean compressed = hello.compressed();
             Session session = sessions.compute(sessionId, (id, existing) -> {
                 Session joined = existing != null ? existing : new Session();
                 joined.connections++;
@@ -113,18 +118,18 @@ public final class RemoteAgent implements AutoCloseable {
                     return;
                 }
                 if (op == RemoteProtocol.CALL_MANY) {
-                    callMany(in, out);
+                    callMany(in, out, compressed);
                     continue;
                 }
                 if (op != RemoteProtocol.CALL && op != RemoteProtocol.STREAM) {
-                    references(op, in, out, session);
+                    references(op, in, out, session, compressed);
                     continue;
                 }
                 String task = RemoteProtocol.readText(in, RemoteProtocol.MAX_TEXT_BYTES);
                 String metadata = RemoteProtocol.readText(in, RemoteProtocol.MAX_TEXT_BYTES);
-                byte[] input = RemoteProtocol.readBytes(in, Integer.MAX_VALUE - 8);
+                byte[] input = RemoteProtocol.readData(in, Integer.MAX_VALUE - 8, compressed);
                 if (op == RemoteProtocol.STREAM) {
-                    stream(task, metadata, input, out);
+                    stream(task, metadata, input, out, compressed);
                     continue;
                 }
                 byte[] output;
@@ -134,7 +139,7 @@ public final class RemoteAgent implements AutoCloseable {
                     RemoteProtocol.writeError(out, e);
                     continue;
                 }
-                RemoteProtocol.writeBytes(out, RemoteProtocol.OK, output);
+                RemoteProtocol.writeBytes(out, RemoteProtocol.OK, output, compressed);
             }
         } catch (SocketException e) {
             if (!server.isClosed()) {
@@ -156,10 +161,11 @@ public final class RemoteAgent implements AutoCloseable {
         }
     }
 
-    private void references(int op, DataInputStream in, DataOutputStream out, Session session) throws IOException {
+    private void references(int op, DataInputStream in, DataOutputStream out, Session session, boolean compressed)
+            throws IOException {
         switch (op) {
             case RemoteProtocol.PUT -> {
-                byte[] npy = RemoteProtocol.readBytes(in, Integer.MAX_VALUE - 8);
+                byte[] npy = RemoteProtocol.readData(in, Integer.MAX_VALUE - 8, compressed);
                 try {
                     writeRef(out, session, bridge.put(NDArray.fromNpy(npy)));
                 } catch (RuntimeException e) {
@@ -187,7 +193,7 @@ public final class RemoteAgent implements AutoCloseable {
                     RemoteProtocol.writeError(out, e);
                     return;
                 }
-                RemoteProtocol.writeBytes(out, RemoteProtocol.OK, bytes);
+                RemoteProtocol.writeBytes(out, RemoteProtocol.OK, bytes, compressed);
             }
             case RemoteProtocol.FREE -> {
                 ArrayRef freed = session.refs.remove(in.readLong());
@@ -229,7 +235,7 @@ public final class RemoteAgent implements AutoCloseable {
         out.flush();
     }
 
-    private void callMany(DataInputStream in, DataOutputStream out) throws IOException {
+    private void callMany(DataInputStream in, DataOutputStream out, boolean compressed) throws IOException {
         String task = RemoteProtocol.readText(in, RemoteProtocol.MAX_TEXT_BYTES);
         String metadata = RemoteProtocol.readText(in, RemoteProtocol.MAX_TEXT_BYTES);
         int count = in.readInt();
@@ -238,7 +244,7 @@ public final class RemoteAgent implements AutoCloseable {
         }
         List<byte[]> inputs = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            inputs.add(RemoteProtocol.readBytes(in, Integer.MAX_VALUE - 8));
+            inputs.add(RemoteProtocol.readData(in, Integer.MAX_VALUE - 8, compressed));
         }
         List<CompletableFuture<byte[]>> calls = new ArrayList<>(count);
         try {
@@ -262,13 +268,13 @@ public final class RemoteAgent implements AutoCloseable {
                 continue;
             }
             out.writeByte(RemoteProtocol.OK);
-            out.writeInt(result.length);
-            out.write(result);
+            RemoteProtocol.writeData(out, result, compressed);
         }
         out.flush();
     }
 
-    private void stream(String task, String metadata, byte[] input, DataOutputStream out) throws IOException {
+    private void stream(String task, String metadata, byte[] input, DataOutputStream out, boolean compressed)
+            throws IOException {
         Stream<byte[]> chunks;
         try {
             chunks = bridge.callStream(task, input, metadata);
@@ -289,21 +295,24 @@ public final class RemoteAgent implements AutoCloseable {
                     RemoteProtocol.writeError(out, e);
                     return;
                 }
-                RemoteProtocol.writeBytes(out, RemoteProtocol.CHUNK, chunk);
+                RemoteProtocol.writeBytes(out, RemoteProtocol.CHUNK, chunk, compressed);
             }
         }
         out.writeByte(RemoteProtocol.END);
         out.flush();
     }
 
-    private Long accepted(DataInputStream in, DataOutputStream out) throws IOException {
+    private Hello accepted(DataInputStream in, DataOutputStream out) throws IOException {
         int magic = in.readInt();
         int version = in.readInt();
         byte[] offered = RemoteProtocol.readBytes(in, RemoteProtocol.MAX_TOKEN_BYTES);
         long session = in.readLong();
+        boolean known = version == RemoteProtocol.VERSION || version == RemoteProtocol.VERSION_WITH_FLAGS;
+        int flags = magic == RemoteProtocol.MAGIC && version == RemoteProtocol.VERSION_WITH_FLAGS ? in.readUnsignedByte() : 0;
         String refusal = magic != RemoteProtocol.MAGIC ? "not a JPyRust client"
-                : version != RemoteProtocol.VERSION ? "protocol version " + version + " is not supported, the agent speaks "
-                        + RemoteProtocol.VERSION
+                : !known ? "protocol version " + version + " is not supported, the agent speaks "
+                        + RemoteProtocol.VERSION + " and " + RemoteProtocol.VERSION_WITH_FLAGS
+                : (flags & ~RemoteProtocol.FLAG_COMPRESSION) != 0 ? "unknown connection flags " + flags
                 : !MessageDigest.isEqual(offered, token) ? "wrong token"
                 : null;
         if (refusal != null) {
@@ -315,6 +324,6 @@ public final class RemoteAgent implements AutoCloseable {
         }
         out.writeByte(RemoteProtocol.OK);
         out.flush();
-        return session;
+        return new Hello(session, (flags & RemoteProtocol.FLAG_COMPRESSION) != 0);
     }
 }

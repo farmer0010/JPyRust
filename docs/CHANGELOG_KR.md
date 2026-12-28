@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **기능:** `remoteCompression(true)`(스타터: `jpyrust.remote-compression`)가 `remote(...)` 호출의 데이터를 양방향으로 Deflater의 가장 빠른 단계로 압축합니다. 앞 64KB가 90% 아래로 줄지 않는 데이터는 그대로 보냅니다. 10Mbit/s로 제한한 SSH 터널에서 1MB JSON이 3.2배, 8비트 이미지가 1.3배 빨리 돌아왔고, 계산에서 나온 float32 배열은 1~5% 안에서 그대로였습니다. 빠른 회선에서는 더 느려지므로 기본값은 꺼짐입니다. 압축하는 클라이언트는 이 버전 이상의 에이전트가 필요하고, 끈 클라이언트는 이전 에이전트에도 그대로 연결됩니다.
+
 * **v4.2.1**
     * **테스트:** `.npy` 퍼즈 테스트가 Jazzer의 `FuzzedDataProvider`를 받습니다. OpenSSF Scorecard가 Java 퍼징으로 인식하는 형태이고, 파서에는 전과 같은 바이트가 들어갑니다.
     * **테스트:** Rust 브리지의 `DONE`/`CHUNK` 응답 파서에 임의의 워커 출력을 넣는 `cargo-fuzz` 타깃(`rust-bridge/fuzz`, `worker_reply`)을 더했습니다. 워커 출력 리더와 같은 방식으로 줄을 나누고 디코딩하며, 주간 Fuzz 워크플로가 5분씩 돌립니다.

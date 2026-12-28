@@ -232,6 +232,7 @@ or with the Spring Boot starter, `jpyrust.remote=127.0.0.1:7070` and `jpyrust.re
 - **Use the same JPyRust version on both sides.** The agent refuses a client that speaks another protocol version.
 - **Keep the tasks on the server.** The agent imports the task modules and installs the requirements; the client only needs task names.
 - **Send less.** Every call crosses the network twice. Keep large intermediate arrays on the server with `put` and `callRef`, and `fetch` only what the application needs.
+- **Compress on a slow link.** Below about 50 Mbit/s, `remoteCompression(true)` (starter: `jpyrust.remote-compression=true`) makes text, JSON and images cross faster: 1 MB of JSON came back 3.2× faster at 10 Mbit/s. On a fast link leave it off; it costs CPU time on both sides ([measurements](BENCHMARKS.md#compressing-remote-calls-on-a-slow-link-experiment-e3)).
 - **`Could not reach the agent`**: the tunnel is not running, or the agent has not finished starting. **`wrong token`**: the client's token differs from the agent's. **`No reply from the agent`** (`WorkerTimeoutException`): the agent stopped answering; check the tunnel and the agent's log, and give the client the same `timeouts(...)` as the agent when tasks run long.
 
 ## Running the Benchmark Yourself

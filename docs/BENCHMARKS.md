@@ -142,6 +142,27 @@ Docker Desktop 29.2.1 on the Apple M5 (Linux 6.12 arm64 VM, 10 CPUs), 2026-12-26
 * With delay, the round trips decide: a 16-byte call takes 7.9 ms, more than the 5 ms added, so every call that can be avoided counts.
 * Keeping the array on the server was 4–6× faster without delay and 1.7–1.8× with it. The chain still makes seven round trips (one per call), which is what the delay adds to; the bytes version moves 40 MB instead of 8 MB.
 
+## Compressing remote calls on a slow link (experiment E3)
+
+`benchmarks/jrm-e3` sends 1 MB `ECHO` calls through the E2 tunnel with `remoteCompression` off and on, while `tc netem rate` limits what the container sends. Three kinds of data: float32 values from a normal distribution (features, embeddings), an 8-bit image with noise, and JSON detection results. Same machine as E2, 2026-12-28; median of ten calls:
+
+| Link from the server | Data | Off | On | |
+| --- | --- | --- | --- | --- |
+| No limit | float32 | 13.0 ms | 17.3 ms | 0.75× |
+| No limit | 8-bit image | 11.4 ms | 41.4 ms | 0.27× |
+| No limit | JSON | 10.9 ms | 16.6 ms | 0.65× |
+| 50 Mbit/s | float32 | 181.2 ms | 190.9 ms | 0.95× |
+| 50 Mbit/s | 8-bit image | 182.8 ms | 199.5 ms | 0.92× |
+| 50 Mbit/s | JSON | 180.4 ms | 82.2 ms | 2.19× |
+| 10 Mbit/s | float32 | 857.8 ms | 865.6 ms | 0.99× |
+| 10 Mbit/s | 8-bit image | 857.9 ms | 679.8 ms | 1.26× |
+| 10 Mbit/s | JSON | 857.8 ms | 265.7 ms | 3.23× |
+
+* Compression pays only when the link is slower than the CPU: JSON shrinks to 27% and comes back 2–3× faster at 50 and 10 Mbit/s, the image shrinks to 71% and gains only at 10 Mbit/s, and without a limit every kind is slower.
+* float32 values from real computations barely compress (93% with Deflater's fastest level). Each side compresses the first 64 KB of a payload first and sends it as is when that sample keeps more than 90%, so such arrays lose 1–5% instead of paying for full compression.
+* Only the server's direction was limited; a link slow both ways compresses the request too.
+* `ssh -C` on the same tunnel, before `remoteCompression` existed, took 541.5 ms for the JSON at 10 Mbit/s and slowed the image at 50 Mbit/s (180.5 to 213.9 ms): it compresses at zlib's default level, packet by packet, with no way to skip data that does not shrink.
+
 ## What this does and does not show
 
 * **Shown:** for in-machine calls, shared memory plus a pipe beats HTTP over loopback at every payload size measured, and `workers(n)` turns CPU-bound Python into multi-core throughput without a separate service.
