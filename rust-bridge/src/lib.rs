@@ -981,19 +981,8 @@ fn without_gpu_oom_marker(message: String) -> String {
     }
 }
 
-fn parse_done(response: &str) -> Option<(usize, bool)> {
-    parse_length(response.strip_prefix("DONE ")?)
-}
-
-fn parse_chunk(response: &str) -> Option<(usize, bool)> {
-    parse_length(response.strip_prefix("CHUNK ")?)
-}
-
-fn parse_length(rest: &str) -> Option<(usize, bool)> {
-    let mut parts = rest.split_whitespace();
-    let length = parts.next()?.parse().ok()?;
-    Some((length, parts.next() == Some("FILE")))
-}
+mod reply;
+use reply::{parse_chunk, parse_done};
 
 fn jerr(e: jni::errors::Error) -> String {
     e.to_string()
