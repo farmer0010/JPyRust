@@ -39,8 +39,8 @@ Gradle (`build.gradle.kts`):
 
 ```kotlin
 dependencies {
-    implementation("io.github.farmer0010:jpyrust:4.3.0")
-    // Spring Boot: implementation("io.github.farmer0010:jpyrust-spring-boot-starter:4.3.0")
+    implementation("io.github.farmer0010:jpyrust:4.4.0")
+    // Spring Boot: implementation("io.github.farmer0010:jpyrust-spring-boot-starter:4.4.0")
 }
 ```
 
@@ -50,7 +50,7 @@ Maven (`pom.xml`):
 <dependency>
     <groupId>io.github.farmer0010</groupId>
     <artifactId>jpyrust</artifactId>
-    <version>4.3.0</version>
+    <version>4.4.0</version>
 </dependency>
 <!-- Spring Boot: artifactId jpyrust-spring-boot-starter -->
 ```
@@ -184,7 +184,7 @@ cam2.initialize();
 ```dockerfile
 FROM eclipse-temurin:21-jre
 RUN useradd --create-home app
-ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.3.0/jpyrust-4.3.0.jar /opt/jpyrust.jar
+ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.4.0/jpyrust-4.4.0.jar /opt/jpyrust.jar
 USER app
 RUN java -jar /opt/jpyrust.jar setup --instance app --extras ml
 COPY --chown=app app.jar /app/app.jar
@@ -207,7 +207,7 @@ ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 
 ```dockerfile
 FROM eclipse-temurin:21-jre
-ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.3.0/jpyrust-4.3.0.jar /opt/jpyrust.jar
+ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.4.0/jpyrust-4.4.0.jar /opt/jpyrust.jar
 ENV JAVA_TOOL_OPTIONS="-Duser.home=/opt/jpyrust-home"
 RUN java -jar /opt/jpyrust.jar setup --instance app --extras ml \
     && chgrp -R 0 /opt/jpyrust-home && chmod -R g=u /opt/jpyrust-home
@@ -259,7 +259,7 @@ management.endpoint.health.group.readiness.include=readinessState,jpyRust
 jpyrust.queue-timeout=2s
 ```
 
-`queue-timeout`을 주면 워커가 모두 2초 동안 바쁠 때 호출이 `WorkerBusyException`을 던집니다. 이를 HTTP 503으로 응답하면 요청이 쌓이지 않고 클라이언트가 다시 시도합니다. 둘 다 4.3.0 다음 릴리스부터이며, 4.3.0의 헬스 체크는 쉬는 워커를 기다리고 `queue-timeout`이 없습니다. 이미지에 Python을 준비하지 않았다면 첫 `initialize()`가 애플리케이션이 시작되는 동안 설치하므로, 그만큼 여유를 둔 `startupProbe`를 주세요(torch는 수 분).
+`queue-timeout`을 주면 워커가 모두 2초 동안 바쁠 때 호출이 `WorkerBusyException`을 던집니다. 이를 HTTP 503으로 응답하면 요청이 쌓이지 않고 클라이언트가 다시 시도합니다. 둘 다 4.4.0 이상이 필요합니다. 이미지에 Python을 준비하지 않았다면 첫 `initialize()`가 애플리케이션이 시작되는 동안 설치하므로, 그만큼 여유를 둔 `startupProbe`를 주세요(torch는 수 분).
 
 **용량 산정.** `workers(n)`의 워커 하나하나가 import한 패키지와 모델을 따로 가진 Python 프로세스이므로, 메모리는 대략 워커 하나의 상주 크기의 n배입니다. 한도를 정하기 전에 워커 하나를 재 보세요. Micrometer 게이지 `jpyrust.workers`(`state=idle|busy`)와 `jpyrust.calls.waiting`을 보면 n이 모자란지 알 수 있습니다.
 
@@ -270,10 +270,10 @@ jpyrust.queue-timeout=2s
 **1. GPU 서버에서** Java 17 이상을 준비하고, 작업 모듈을 디렉터리(여기서는 `tasks/`)에 넣은 뒤 에이전트를 띄웁니다. 토큰은 본인만 읽을 수 있는 파일에 둡니다.
 
 ```bash
-curl -fLO https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.3.0/jpyrust-4.3.0.jar
+curl -fLO https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.4.0/jpyrust-4.4.0.jar
 umask 077 && openssl rand -hex 24 > ~/.jpyrust-agent-token
 JPYRUST_AGENT_TOKEN=$(cat ~/.jpyrust-agent-token) \
-  java -jar jpyrust-4.3.0.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
+  java -jar jpyrust-4.4.0.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
 ```
 
 처음 띄울 때는 `setup`처럼 Python을 내려받고 패키지를 설치하며, 준비되면 `Agent listening on /127.0.0.1:7070`을 출력합니다. SSH 세션이 끊겨도 계속 돌도록 `tmux` 안에서 띄우거나 systemd 서비스로 등록합니다.
@@ -284,7 +284,7 @@ JPYRUST_AGENT_TOKEN=$(cat ~/.jpyrust-agent-token) \
 User=you
 WorkingDirectory=/home/you/app
 EnvironmentFile=/home/you/.jpyrust-agent.env
-ExecStart=/usr/bin/java -jar /home/you/app/jpyrust-4.3.0.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
+ExecStart=/usr/bin/java -jar /home/you/app/jpyrust-4.4.0.jar agent --instance detector --module-dir tasks --extras vision --torch auto --workers 2
 Restart=on-failure
 
 [Install]

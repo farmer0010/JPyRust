@@ -1,6 +1,6 @@
 # Changelog
 
-* **Unreleased**
+* **v4.4.0**
     * **Feature:** `FakeTaskCalls` is an in-memory `TaskCalls` for unit tests: register Java handlers per task with `on`, `onText` or `onStream`, pass it to code or to `TaskCalls.proxy(...)`, and read back `calls()`. It starts no Python worker.
     * **Behavior change:** The worker's stderr is no longer inherited by the JVM process. Each line Python writes there (`print(..., file=sys.stderr)`, `logging`, warnings, tracebacks, a module that fails to import) is logged by the `com.jpyrust` logger at WARNING as `[<instanceId>] [python] <line>`, so it goes through SLF4J/Logback and JSON log pipelines instead of bypassing them.
     * **Feature:** `queueTimeout(Duration)` (starter: `jpyrust.queue-timeout`) limits how long a call waits for a free worker when all are busy; past it the call fails with the new `WorkerBusyException` instead of waiting forever. The default still waits.
