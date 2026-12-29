@@ -224,8 +224,7 @@ final class PythonProvisioner {
         if (Files.exists(python)) {
             return python;
         }
-        Path archive = download("https://github.com/astral-sh/python-build-standalone/releases/download/"
-                + STANDALONE_RELEASE + "/" + name.replace("+", "%2B") + ".tar.gz", sha256, cacheDir().resolve(name + ".tar.gz"));
+        Path archive = download(standaloneUrl(standaloneMirror(), name), sha256, cacheDir().resolve(name + ".tar.gz"));
         Path staging = Files.createTempDirectory(cacheDir(), "extract-");
         runOrFail("Failed to extract " + archive, cacheDir(), "tar", "-xzf", archive.toString(), "-C", staging.toString());
         try {
@@ -238,6 +237,21 @@ final class PythonProvisioner {
         }
         Files.deleteIfExists(archive);
         return python;
+    }
+
+    static final String STANDALONE_BASE = "https://github.com/astral-sh/python-build-standalone/releases/download";
+
+    static String standaloneMirror() {
+        String mirror = System.getProperty("jpyrust.python-mirror");
+        if (mirror == null || mirror.isBlank()) {
+            mirror = System.getenv("JPYRUST_PYTHON_MIRROR");
+        }
+        return mirror == null || mirror.isBlank() ? STANDALONE_BASE : mirror.trim();
+    }
+
+    static String standaloneUrl(String base, String name) {
+        String trimmed = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
+        return trimmed + "/" + STANDALONE_RELEASE + "/" + name.replace("+", "%2B") + ".tar.gz";
     }
 
     private static void deleteRecursively(Path dir) throws Exception {

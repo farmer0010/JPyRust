@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Feature:** `-Djpyrust.python-mirror=<url>` (or `JPYRUST_PYTHON_MIRROR`) downloads CPython from a mirror of the python-build-standalone releases, laid out as `<mirror>/<release>/<file>`, for networks that cannot reach GitHub. The SHA-256 is still checked, so a mirror cannot swap the file.
+
 * **v4.4.0**
     * **Feature:** `FakeTaskCalls` is an in-memory `TaskCalls` for unit tests: register Java handlers per task with `on`, `onText` or `onStream`, pass it to code or to `TaskCalls.proxy(...)`, and read back `calls()`. It starts no Python worker.
     * **Behavior change:** The worker's stderr is no longer inherited by the JVM process. Each line Python writes there (`print(..., file=sys.stderr)`, `logging`, warnings, tracebacks, a module that fails to import) is logged by the `com.jpyrust` logger at WARNING as `[<instanceId>] [python] <line>`, so it goes through SLF4J/Logback and JSON log pipelines instead of bypassing them.
