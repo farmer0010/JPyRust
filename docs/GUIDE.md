@@ -16,6 +16,7 @@ A hands-on guide to installing, initializing, and calling JPyRust from a Java ap
 - [Multi-Instance Usage](#multi-instance-usage)
 - [Platform Notes](#platform-notes)
 - [Preparing Python in a Docker Image](#preparing-python-in-a-docker-image)
+- [Running in Containers and Kubernetes](#running-in-containers-and-kubernetes)
 - [Running Workers on a GPU Server](#running-workers-on-a-gpu-server)
 - [Running the Benchmark Yourself](#running-the-benchmark-yourself)
 - [Debugging Python Tasks](#debugging-python-tasks)
@@ -197,6 +198,70 @@ The application then initializes with the same settings: `new JPyRustBridge("app
 - **Use the same JPyRust version** as the application's dependency. Another version can bundle different requirements and install again.
 - **Your own tasks:** pass `--module-dir` and `--requirements` the way the application sets `moduleDir(...)` and `requirements(...)`.
 - **Model files are not included.** The built-in tasks download weights on first use (YOLO and Whisper weights, Hugging Face models for `llm`). Copy them into the image or mount them as a volume.
+
+## Running in Containers and Kubernetes
+
+Prepare Python in the image as above, then check these four things.
+
+**Arbitrary UIDs and read-only root filesystems.** JPyRust keeps Python under `~/.jpyrust`, where `~` is the JVM's `user.home`. For a UID with no entry in `/etc/passwd`, as OpenShift assigns, `user.home` becomes `/` and `initialize()` fails with `AccessDeniedException: /.jpyrust`. Pin the directory and make it group-writable, since such a UID runs in group 0:
+
+```dockerfile
+FROM eclipse-temurin:21-jre
+ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.3.0/jpyrust-4.3.0.jar /opt/jpyrust.jar
+ENV JAVA_TOOL_OPTIONS="-Duser.home=/opt/jpyrust-home"
+RUN java -jar /opt/jpyrust.jar setup --instance app --extras ml \
+    && chgrp -R 0 /opt/jpyrust-home && chmod -R g=u /opt/jpyrust-home
+COPY app.jar /app/app.jar
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+```
+
+Run this way with `--user 12345:0 --network none`, a bridge was ready in under 0.1 s. `initialize()` still writes at runtime: it refreshes the worker scripts in the instance directory next to the venv, records shared-memory segments in `~/.jpyrust/shm`, and extracts the native library to `java.io.tmpdir`, which must allow execution. With `readOnlyRootFilesystem: true`, give the pod an `emptyDir` for `/opt/jpyrust-home`, filled from the image by an init container, and one for `/tmp`:
+
+```yaml
+initContainers:
+  - name: jpyrust-home
+    image: your-image
+    command: ["sh", "-c", "cp -R /opt/jpyrust-home/. /seed/"]
+    volumeMounts:
+      - { name: jpyrust-home, mountPath: /seed }
+containers:
+  - name: app
+    image: your-image
+    securityContext: { readOnlyRootFilesystem: true }
+    volumeMounts:
+      - { name: jpyrust-home, mountPath: /opt/jpyrust-home }
+      - { name: tmp, mountPath: /tmp }
+volumes:
+  - { name: jpyrust-home, emptyDir: {} }
+  - { name: tmp, emptyDir: {} }
+```
+
+The volume must sit at the same path as in the image, because the venv refers to its own absolute path. Use `cp -R`, not `cp -a`: preserving the volume root's timestamps fails for a non-root user and makes the init container exit with an error.
+
+**Shared memory.** Calls pass data through `/dev/shm`, which is 64 MB in Docker and in a Kubernetes pod by default. A buffer can use at most half of the free space, so larger payloads go through files and get slower. Raise it with `docker run --shm-size=1g`, or in Kubernetes:
+
+```yaml
+containers:
+  - volumeMounts:
+      - { name: dshm, mountPath: /dev/shm }
+volumes:
+  - name: dshm
+    emptyDir: { medium: Memory, sizeLimit: 1Gi }
+```
+
+A memory-backed `emptyDir` counts against the container's memory limit.
+
+**Probes.** With the Spring Boot starter and Actuator, `/actuator/health` has a `jpyRust` component. It sends `STATUS` to a free worker; when every worker is busy it reports `all workers busy` and stays UP instead of waiting, so a loaded pod is not restarted. Put it in the readiness group and leave liveness to the JVM:
+
+```properties
+management.endpoint.health.probes.enabled=true
+management.endpoint.health.group.readiness.include=readinessState,jpyRust
+jpyrust.queue-timeout=2s
+```
+
+With `queue-timeout`, a call that finds every worker busy for 2 s throws `WorkerBusyException`; answer it with HTTP 503 so clients retry instead of requests piling up. Both come after 4.3.0: in 4.3.0 the health check waits for a free worker and `queue-timeout` does not exist. If Python is not prepared in the image, the first `initialize()` installs it while the application starts, so give the pod a `startupProbe` with room for that (minutes with torch).
+
+**Sizing.** Each of `workers(n)` is a Python process with its own copy of the imported packages and models, so memory is roughly n times one worker's resident size. Measure one worker before setting the limit. The Micrometer gauges `jpyrust.workers` (`state=idle|busy`) and `jpyrust.calls.waiting` show whether n is too small.
 
 ## Running Workers on a GPU Server
 
