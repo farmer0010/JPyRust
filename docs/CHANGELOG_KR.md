@@ -2,6 +2,8 @@
 
 * **Unreleased**
     * **테스트:** GraalVM native image 스모크 테스트에 `LOG` 단계를 넣었습니다. 작업이 stderr에 쓴 줄이 `com.jpyrust` 로거에 도착해야 하므로, Rust가 자기 스레드에서 `JPyRustBridge.log`를 부르는 경로가 native image에서 실행됩니다. native-image 에이전트도 이 JNI 메서드를 기록하게 되어, native-image feature가 등록을 빠뜨리면 CI가 실패합니다.
+    * **기능:** `-Djpyrust.python-mirror=<url>`(또는 `JPYRUST_PYTHON_MIRROR`)로 GitHub에 닿지 않는 네트워크에서 python-build-standalone 릴리스의 미러(`<mirror>/<release>/<file>` 구조)에서 CPython을 받습니다. SHA-256은 그대로 검사하므로 미러가 파일을 바꿔치기할 수 없습니다.
+    * **수정:** 같은 인스턴스를 설치하거나 같은 CPython을 내려받는 브리지가 동시에 돌아도 서로의 venv나 다운로드를 망가뜨리지 않습니다. 인스턴스 디렉터리와 `~/.jpyrust/cache`의 `.lock` 파일로 스레드와 프로세스 사이에서 차례를 지키고, 나중 것은 기다린다고 로그를 남긴 뒤 설치된 것을 그대로 씁니다.
 
 * **v4.4.0**
     * **기능:** `FakeTaskCalls`는 단위 테스트용 메모리 내 `TaskCalls`입니다. `on`, `onText`, `onStream`으로 작업마다 Java 핸들러를 등록해 코드나 `TaskCalls.proxy(...)`에 넘기고, `calls()`로 들어온 호출을 확인합니다. Python 워커를 띄우지 않습니다.

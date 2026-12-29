@@ -10,6 +10,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -24,6 +26,9 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
 
 final class PythonProvisioner {
@@ -73,6 +78,8 @@ final class PythonProvisioner {
             Map.entry("3.14.10-aarch64-unknown-linux-musl-freethreaded", "6265d1d81393968d6ef71e476f445f5c42064dc12bf969089cbfec3725f6aab8"),
             Map.entry("3.14.10-x86_64-pc-windows-msvc-freethreaded", "b133944c3c8ce5d78afea2d0e8e3f9653f6e70becd2e21defeacdbcd51f64e2c"));
 
+    private static final Map<Path, ReentrantLock> LOCKS = new ConcurrentHashMap<>();
+
     private final Path requirementsFile;
     private final Path pythonInterpreter;
     private final String pythonVersion;
@@ -116,6 +123,37 @@ final class PythonProvisioner {
     }
 
     void setupEmbeddedPython(Path targetDir) throws Exception {
+        locked(targetDir, "setting up Python in " + targetDir, () -> {
+            provision(targetDir);
+            return null;
+        });
+    }
+
+    <T> T locked(Path dir, String what, Callable<T> body) throws Exception {
+        Files.createDirectories(dir);
+        Path lockFile = dir.resolve(".lock").toAbsolutePath().normalize();
+        ReentrantLock local = LOCKS.computeIfAbsent(lockFile, key -> new ReentrantLock());
+        if (!local.tryLock()) {
+            log("INFO", "Waiting for another bridge that is " + what);
+            local.lock();
+        }
+        try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
+            FileLock lock = channel.tryLock();
+            if (lock == null) {
+                log("INFO", "Waiting for another process that is " + what);
+                lock = channel.lock();
+            }
+            try {
+                return body.call();
+            } finally {
+                lock.release();
+            }
+        } finally {
+            local.unlock();
+        }
+    }
+
+    private void provision(Path targetDir) throws Exception {
         boolean isWindows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
         NativeLoader.extractFile("/ai_worker.py", targetDir.resolve("ai_worker.py"));
         NativeLoader.extractFile("/jpyrust.py", targetDir.resolve("jpyrust.py"));
@@ -224,8 +262,16 @@ final class PythonProvisioner {
         if (Files.exists(python)) {
             return python;
         }
-        Path archive = download("https://github.com/astral-sh/python-build-standalone/releases/download/"
-                + STANDALONE_RELEASE + "/" + name.replace("+", "%2B") + ".tar.gz", sha256, cacheDir().resolve(name + ".tar.gz"));
+        return locked(cacheDir(), "downloading " + name, () -> {
+            if (!Files.exists(python)) {
+                installStandalone(name, sha256, home, python);
+            }
+            return python;
+        });
+    }
+
+    private void installStandalone(String name, String sha256, Path home, Path python) throws Exception {
+        Path archive = download(standaloneUrl(standaloneMirror(), name), sha256, cacheDir().resolve(name + ".tar.gz"));
         Path staging = Files.createTempDirectory(cacheDir(), "extract-");
         runOrFail("Failed to extract " + archive, cacheDir(), "tar", "-xzf", archive.toString(), "-C", staging.toString());
         try {
@@ -237,7 +283,21 @@ final class PythonProvisioner {
             deleteRecursively(staging);
         }
         Files.deleteIfExists(archive);
-        return python;
+    }
+
+    static final String STANDALONE_BASE = "https://github.com/astral-sh/python-build-standalone/releases/download";
+
+    static String standaloneMirror() {
+        String mirror = System.getProperty("jpyrust.python-mirror");
+        if (mirror == null || mirror.isBlank()) {
+            mirror = System.getenv("JPYRUST_PYTHON_MIRROR");
+        }
+        return mirror == null || mirror.isBlank() ? STANDALONE_BASE : mirror.trim();
+    }
+
+    static String standaloneUrl(String base, String name) {
+        String trimmed = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
+        return trimmed + "/" + STANDALONE_RELEASE + "/" + name.replace("+", "%2B") + ".tar.gz";
     }
 
     private static void deleteRecursively(Path dir) throws Exception {
