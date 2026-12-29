@@ -15,6 +15,10 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.stream.Stream;
 
 public class NativeSmoke {
@@ -28,6 +32,10 @@ public class NativeSmoke {
             python.initialize();
 
             check("CALL", "hello".equals(python.call("ECHO", "hello")), "ECHO returned the input");
+
+            String line = "[native-smoke] [python] written to stderr";
+            check("LOG", loggedWithin(Duration.ofSeconds(10), line, () -> python.call("STDERR", "written to stderr")),
+                    "worker stderr reached the com.jpyrust logger");
 
             try (ArrayRef input = python.put(NDArray.of(new float[] {1, 2, 3}, 3));
                  ArrayRef doubled = python.callRef("DOUBLE", input, "")) {
@@ -81,6 +89,36 @@ public class NativeSmoke {
             python.close();
         }
         System.out.println("CLOSE    ok");
+    }
+
+    private static boolean loggedWithin(Duration wait, String message, Runnable action) throws InterruptedException {
+        List<String> messages = new CopyOnWriteArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                messages.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        Logger logger = Logger.getLogger("com.jpyrust");
+        logger.addHandler(handler);
+        try {
+            action.run();
+            long deadline = System.nanoTime() + wait.toNanos();
+            while (!messages.contains(message) && System.nanoTime() < deadline) {
+                Thread.sleep(20);
+            }
+            return messages.contains(message);
+        } finally {
+            logger.removeHandler(handler);
+        }
     }
 
     private static void check(String step, boolean ok, String detail) {

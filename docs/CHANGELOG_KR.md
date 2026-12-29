@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **테스트:** GraalVM native image 스모크 테스트에 `LOG` 단계를 넣었습니다. 작업이 stderr에 쓴 줄이 `com.jpyrust` 로거에 도착해야 하므로, Rust가 자기 스레드에서 `JPyRustBridge.log`를 부르는 경로가 native image에서 실행됩니다. native-image 에이전트도 이 JNI 메서드를 기록하게 되어, native-image feature가 등록을 빠뜨리면 CI가 실패합니다.
+
 * **v4.4.0**
     * **기능:** `FakeTaskCalls`는 단위 테스트용 메모리 내 `TaskCalls`입니다. `on`, `onText`, `onStream`으로 작업마다 Java 핸들러를 등록해 코드나 `TaskCalls.proxy(...)`에 넘기고, `calls()`로 들어온 호출을 확인합니다. Python 워커를 띄우지 않습니다.
     * **동작 변경:** 워커의 stderr를 더 이상 JVM 프로세스가 물려받지 않습니다. Python이 거기 쓰는 줄(`print(..., file=sys.stderr)`, `logging`, 경고, traceback, import에 실패한 모듈)은 `com.jpyrust` 로거가 WARNING으로 `[<instanceId>] [python] <줄>` 형태로 남깁니다. 그래서 SLF4J/Logback과 JSON 로그 파이프라인을 우회하지 않고 거칩니다.
