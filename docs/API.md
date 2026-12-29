@@ -421,6 +421,7 @@ Every setting that depends on the machine can be set when the application starts
 | `jpyrust.remote`, `jpyrust.remote-token` | `JPYRUST_REMOTE`, `JPYRUST_REMOTE_TOKEN` | `remote(...)` |
 | `jpyrust.remote-compression` (`true`/`false`) | `JPYRUST_REMOTE_COMPRESSION` | `remoteCompression(...)` |
 | `jpyrust.llm-backend` | `JPYRUST_LLM_BACKEND` | `llmBackend(...)` |
+| `jpyrust.python-mirror` | `JPYRUST_PYTHON_MIRROR` | No builder method. Downloads CPython from `<mirror>/<release>/<file>` instead of `https://github.com/astral-sh/python-build-standalone/releases/download`, for example an Artifactory or Nexus remote repository of those releases. The SHA-256 is still checked. |
 
 ```bash
 java -Djpyrust.torch=auto -Djpyrust.devices=cuda:0,cuda:1 -jar app.jar     # GPU server

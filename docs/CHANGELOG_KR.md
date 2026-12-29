@@ -1,6 +1,7 @@
 # 변경 이력
 
 * **Unreleased**
+    * **기능:** `-Djpyrust.python-mirror=<url>`(또는 `JPYRUST_PYTHON_MIRROR`)로 GitHub에 닿지 않는 네트워크에서 python-build-standalone 릴리스의 미러(`<mirror>/<release>/<file>` 구조)에서 CPython을 받습니다. SHA-256은 그대로 검사하므로 미러가 파일을 바꿔치기할 수 없습니다.
     * **수정:** 같은 인스턴스를 설치하거나 같은 CPython을 내려받는 브리지가 동시에 돌아도 서로의 venv나 다운로드를 망가뜨리지 않습니다. 인스턴스 디렉터리와 `~/.jpyrust/cache`의 `.lock` 파일로 스레드와 프로세스 사이에서 차례를 지키고, 나중 것은 기다린다고 로그를 남긴 뒤 설치된 것을 그대로 씁니다.
 
 * **v4.4.0**
