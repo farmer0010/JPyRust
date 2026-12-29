@@ -21,7 +21,7 @@ public class DemoApplication {
             @Value("${app.ai.model-path:yolov8n.pt}") String modelPath,
             @Value("${app.ai.confidence:0.5}") float confidence,
             @Value("${app.ai.module-dir:python/tasks}") Path moduleDir) {
-        JPyRustBridge bridge = new JPyRustBridge("demo-web").extras("vision", "audio", "ml");
+        JPyRustBridge bridge = new JPyRustBridge("demo-web").extras("vision", "audio", "ml").model(modelPath, confidence);
         if (Files.isDirectory(moduleDir)) {
             bridge.moduleDir(moduleDir);
         }
@@ -29,7 +29,7 @@ public class DemoApplication {
         CompletableFuture.runAsync(() -> {
             try {
                 System.out.println("[Async] Starting JPyRust initialization...");
-                bridge.initialize(workDir, modelPath, confidence);
+                bridge.initialize(workDir);
                 System.out.println("[Async] JPyRust initialization complete!");
             } catch (Exception e) {
                 System.err.println("[Async] JPyRust initialization failed: " + e.getMessage());

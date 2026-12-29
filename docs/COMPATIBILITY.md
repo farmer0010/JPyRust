@@ -41,6 +41,24 @@ The wire protocol between the native library and `ai_worker.py`, the layout of `
 
 Every release lists behavior changes first in [CHANGELOG.md](CHANGELOG.md). Deprecated API keeps working for at least one minor release before removal in the next major.
 
+## Deprecated in 4.6.0
+
+These still work in 4.x, print a `[removal]` warning when compiled, and are removed in 5.0.
+
+| Deprecated | Use instead |
+| --- | --- |
+| `initialize(workDir, modelPath, confidence)` and the overloads that add `memoryKey` and `whisperModelPath` | `model(modelPath, confidence)`, `whisperModel(path)`, then `initialize(workDir)`; the shared-memory key is chosen automatically |
+| `processImage(data, length, width, height, channels[, requestId])` | `call("YOLO", imageBytes, width + " " + height + " " + channels)` |
+| `processAudio(data, length, sampleRate)` | `call("WHISPER", wavBytes, String.valueOf(sampleRate))` |
+| `processEdgeDetection(pixels, width, height, channels)` | `call("EDGE_DETECT", pixels, width + " " + height + " " + channels)` |
+| `processNlp(text)` | `call("NLP_TEXTBLOB", text)` |
+| `processRegression(jsonPoints)` | `call("REGRESSION", jsonPoints)` |
+| `sendTask(task, metadata)` | `new String(call(task, new byte[0], metadata), UTF_8)`, or `statusIfIdle()` for `STATUS` |
+| `runPythonRaw(...)` | `call(...)` on a running worker |
+| `log(level, message)` | nothing: the native library calls it to forward log lines, and in 5.0 it is no longer public. Configure the `com.jpyrust` logger. |
+
+The built-in tasks themselves (`YOLO`, `WHISPER`, `EDGE_DETECT`, `NLP_TEXTBLOB`, `REGRESSION`) and their extras stay.
+
 ## Migrating to 4.0.0
 
 4.0.0 downloads CPython 3.12 instead of 3.11 when `pythonVersion(...)` is not set. The Java API, the pins and the task contract are unchanged.

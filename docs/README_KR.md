@@ -113,7 +113,7 @@ sequenceDiagram
     Rust-->>Java: nativePtr (핸들) 반환
 
     Note over Java, Py: 추론 단계 (Inference Loop)
-    Java->>Rust: processImage(ptr, image_bytes)
+    Java->>Rust: call("YOLO", image_bytes, args)
     Rust->>Rust: 공유 메모리에 이미지 쓰기
     Rust->>Py: IPC 신호 전송
     Py->>Py: SHMEM 읽기 -> YOLO 추론
@@ -241,11 +241,11 @@ try (Stream<String> tokens = bridge.callStream("TOKENS", "Once upon a time")) {
 
 내장 AI 작업은 선택해서 켜는 **extras**입니다. 기본 설치는 `numpy`뿐이고, `initialize()` 전에 `extras(...)`로 켠 extra의 Python 의존성만 함께 설치됩니다.
 
-| Extra | 작업 / Java 메서드 | 설치되는 것 | 라이선스 주의 |
+| Extra | 작업 | 설치되는 것 | 라이선스 주의 |
 | --- | --- | --- | --- |
-| `vision` | `YOLO` (`processImage`), `EDGE_DETECT` (`processEdgeDetection`) | `ultralytics`, `torch`, `torchvision`, `opencv-python-headless` | `ultralytics`는 **AGPL-3.0** |
-| `audio` | `WHISPER` (`processAudio`) | `openai-whisper`, `torch` | |
-| `ml` | `NLP_TEXTBLOB` (`processNlp`), `REGRESSION` (`processRegression`) | `pandas`, `scikit-learn`, `textblob` | |
+| `vision` | `YOLO`, `EDGE_DETECT` | `ultralytics`, `torch`, `torchvision`, `opencv-python-headless` | `ultralytics`는 **AGPL-3.0** |
+| `audio` | `WHISPER` | `openai-whisper`, `torch` | |
+| `ml` | `NLP_TEXTBLOB`, `REGRESSION` | `pandas`, `scikit-learn`, `textblob` | |
 | `llm` | `LLM` (`callStream`), `llmModel(...)`로 정한 Hugging Face 채팅 모델 | `transformers`, `torch` | 모델 자체의 라이선스 |
 | `embedding` | `EMBED`, `embeddingModel(...)`로 정한 Hugging Face 모델의 텍스트 임베딩([자세히](API.md#embedding-extra)) | `transformers`, `torch` | 모델 자체의 라이선스 |
 
@@ -272,18 +272,15 @@ public class VisionService {
     public void startDetection() {
         // 1. 각 카메라를 위한 독립적인 인스턴스 생성
         JPyRustBridge cam1 = new JPyRustBridge("cam1").extras("vision");
-        JPyRustBridge cam2 = new JPyRustBridge("cam2").extras("vision");
+        JPyRustBridge cam2 = new JPyRustBridge("cam2").extras("vision").model("custom_model.pt", 0.25f);
 
-        // 2. 기본값으로 초기화 (각각 ~/.jpyrust/camX 경로에 워커 프로세스 생성)
+        // 2. 초기화 (각각 ~/.jpyrust/camX 경로에 워커 프로세스 생성)
         cam1.initialize();
+        cam2.initialize();
 
-        // 2-1. (v1.3.1+) 커스텀 모델 & 신뢰도 임계값으로 초기화
-        cam2.initialize("/path/to/workdir", "custom_model.pt", 0.25f);
-
-        // 3. 이미지 처리 (스레드 안전)
-        // 인자: (이미지데이터, 길이, 가로, 세로, 채널)
-        byte[] result1 = cam1.processImage(imgData1, len1, 640, 480, 3);
-        byte[] result2 = cam2.processImage(imgData2, len2, 640, 480, 3);
+        // 3. 이미지 처리 (스레드 안전): 인코딩된 JPEG/PNG 바이트, 인자 "가로 세로 채널"
+        byte[] result1 = cam1.call("YOLO", jpeg1, "640 480 3");
+        byte[] result2 = cam2.call("YOLO", jpeg2, "640 480 3");
         
         System.out.println("Cam1 결과: " + new String(result1));
     }
@@ -300,14 +297,12 @@ import com.jpyrust.JPyRustBridge;
 public class SpeechService {
 
     public void startTranscription() {
-        JPyRustBridge stt = new JPyRustBridge("stt").extras("audio");
+        // Whisper 모델 이름("tiny", "base", "small" 등) 또는 로컬 .pt 체크포인트 경로
+        JPyRustBridge stt = new JPyRustBridge("stt").extras("audio").whisperModel("tiny");
+        stt.initialize();
 
-        // Whisper 모델 이름("tiny", "base", "small" 등) 또는 로컬 .pt 체크포인트 경로로 초기화.
-        // 마지막 whisperModelPath 인자만 이미지 전용 오버로드와 다르다.
-        stt.initialize("/path/to/workdir", "yolov8n.pt", 0.5f, "session-key", "tiny");
-
-        // 인자: (오디오데이터 WAV bytes, 길이, sampleRate)
-        byte[] result = stt.processAudio(audioBuffer, audioLength, 16000);
+        // WAV 바이트, 인자 = sampleRate
+        byte[] result = stt.call("WHISPER", wavBytes, "16000");
 
         // {"recognized_text": "...", "confidence": 0.87}
         System.out.println("전사 결과: " + new String(result));

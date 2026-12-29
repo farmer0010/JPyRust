@@ -97,45 +97,39 @@ A few things worth calling out for first-time users:
 // 1. Defaults: model=yolov8n.pt, confidence=0.5, work dir=~/.jpyrust/<instanceId>
 bridge.initialize();
 
-// 2. Custom work directory, default model/confidence
+// 2. Custom work directory
 bridge.initialize("/var/lib/myapp/cam1");
 
-// 3. Custom model + confidence threshold (v1.3.1+)
-bridge.initialize("/var/lib/myapp/cam1", "custom_model.pt", 0.25f);
-
-// 4. Full control, including the shared-memory session key
-bridge.initialize("/var/lib/myapp/cam1", "custom_model.pt", 0.25f, "my-session-key");
+// 3. Custom model + confidence threshold, set before initialize()
+bridge.model("custom_model.pt", 0.25f).initialize("/var/lib/myapp/cam1");
 ```
 
-`modelPath` is resolved by Ultralytics' `YOLO(...)` constructor on the Python side — an absolute path to a `.pt` file, or a model name it knows how to fetch. If the model fails to load, JPyRust doesn't crash — YOLO detection calls just return an empty detection list (`{"detections": []}`) instead of failing.
+The longer `initialize(workDir, modelPath, confidence[, memoryKey[, whisperModelPath]])` overloads are deprecated since 4.6.0 and will be removed in 5.0; use `model(...)` and `whisperModel(...)` instead. The shared-memory key is chosen automatically.
+
+`modelPath` is resolved`modelPath` is resolved by Ultralytics' `YOLO(...)` constructor on the Python side — an absolute path to a `.pt` file, or a model name it knows how to fetch. If the model fails to load, JPyRust doesn't crash — YOLO detection calls just return an empty detection list (`{"detections": []}`) instead of failing.
 
 `initialize()` is idempotent per instance: calling it twice on the same `JPyRustBridge` object is a no-op after the first call.
 
 ## Task Types
 
-These built-in tasks come from the first versions of JPyRust and need the `vision` or `ml` extras; new code should register its own tasks as in [Basic Usage](#basic-usage). Each task type has its own public method on `JPyRustBridge`. Internally they all go through the same native `executeTask` call — the persistent daemon dispatches by task name.
+These built-in tasks come from the first versions of JPyRust and need the `vision`, `audio` or `ml` extras; new code should register its own tasks as in [Basic Usage](#basic-usage). Call them with `call(task, input, args)` like any other task. The older per-task methods (`processImage`, `processAudio`, `processEdgeDetection`, `processNlp`, `processRegression`) are deprecated since 4.6.0 and will be removed in 5.0.
 
 ### YOLO Object Detection
 
 ```java
-byte[] result = bridge.processImage(directBuffer, length, width, height, channels);
+byte[] jpeg = Files.readAllBytes(Path.of("frame.jpg"));
+byte[] result = bridge.call("YOLO", jpeg, "0 0 3");
 // -> {"detections": [{"bbox": [x, y, w, h], "label": "person", "score": 0.87}, ...]}
 ```
 
-`processImage` expects an *encoded* image (JPEG/PNG bytes, e.g. what you'd read straight from a `.jpg` file), not a raw pixel buffer; it is decoded with OpenCV's `imdecode`, so `width`/`height`/`channels` are not used and can be `0`. The `ByteBuffer` must be direct (`ByteBuffer.allocateDirect(...)`), because the native side reads it by address.
-
-There's also an overload that lets you supply your own request ID (useful for correlating logs/traces):
-
-```java
-byte[] result = bridge.processImage(directBuffer, length, width, height, channels, myRequestId);
-```
+`YOLO` expects an *encoded* image (JPEG/PNG bytes, e.g. what you'd read straight from a `.jpg` file), not a raw pixel buffer; it is decoded with OpenCV's `imdecode`, so the `"width height channels"` args are not used and can be `"0 0 3"`.
 
 ### Edge Detection
 
-Unlike `processImage`, this one *does* expect **raw pixel bytes** (not encoded JPEG/PNG) — `width`/`height`/`channels` describe how to interpret the buffer, and it runs a Canny edge filter via OpenCV, returning an encoded JPEG.
+Unlike `YOLO`, this one *does* expect **raw pixel bytes** (not encoded JPEG/PNG): the args `"width height channels"` describe how to interpret the buffer, and it runs a Canny edge filter via OpenCV, returning an encoded JPEG.
 
 ```java
-byte[] jpegResult = bridge.processEdgeDetection(rawPixelBytes, width, height, channels);
+byte[] jpegResult = bridge.call("EDGE_DETECT", rawPixelBytes, width + " " + height + " " + channels);
 ```
 
 ### NLP Sentiment Analysis
@@ -143,7 +137,7 @@ byte[] jpegResult = bridge.processEdgeDetection(rawPixelBytes, width, height, ch
 Backed by `pandas`/`scikit-learn`/`TextBlob` on the Python side.
 
 ```java
-String result = bridge.processNlp("This library saved me a ton of latency!");
+String result = bridge.call("NLP_TEXTBLOB", "This library saved me a ton of latency!");
 // -> "POSITIVE (Polarity: 0.62)"
 ```
 
@@ -151,7 +145,7 @@ String result = bridge.processNlp("This library saved me a ton of latency!");
 
 ```java
 String points = "[[1,2],[2,4],[3,6]]"; // [x, y] pairs
-String result = bridge.processRegression(points);
+String result = bridge.call("REGRESSION", points);
 // -> "Slope: 2.0000, Intercept: 0.0000"
 ```
 

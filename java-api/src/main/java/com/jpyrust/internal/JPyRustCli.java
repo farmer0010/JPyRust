@@ -138,7 +138,7 @@ public final class JPyRustCli {
             out.println("  instance  " + configured.instance());
             out.println("  directory " + configured.directory());
             out.println("  torch     " + bridge.torchBuild());
-            out.println("  worker    " + bridge.sendTask("STATUS", "NONE"));
+            out.println("  worker    " + bridge.statusIfIdle().orElse("all workers busy"));
         }
         return 0;
     }
