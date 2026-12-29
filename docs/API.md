@@ -196,6 +196,25 @@ double score = model.score("a good day");
 * `TaskCalls.proxy(type, calls)` builds the same proxy over any `TaskCalls` (`call`, `callAsync` and `callStream` with `byte[]` input), for routing calls through your own wrapper such as retries or metrics. `JPyRustBridge` and `JPyRustTemplate` implement `TaskCalls`; `bridge.proxy(type)` is `TaskCalls.proxy(type, bridge)`.
 * JSON objects are not mapped to Java classes; return a `String` and parse it with the JSON library the application already uses.
 
+### Testing without Python
+
+Code that takes a `TaskCalls` (or a proxy interface built over one) can be unit-tested with `FakeTaskCalls`, which answers from Java handlers without starting a Python worker:
+
+```java
+FakeTaskCalls fake = new FakeTaskCalls()
+        .onText("SCORE", (text, args) -> "0.75")
+        .onStream("TOKENS", (input, args) -> Stream.of("a".getBytes(UTF_8), "b".getBytes(UTF_8)));
+
+TextModel model = TaskCalls.proxy(TextModel.class, fake);
+assertEquals(0.75, model.score("a good day"));
+assertEquals("a good day", fake.calls().get(0).inputText());
+```
+
+* `on(task, (byte[] input, String args) -> byte[])`, `onText(task, (String input, String args) -> String)` and `onStream(task, (input, args) -> Stream<byte[]>)` register handlers. Task names are case-insensitive, as in the worker.
+* An unregistered task throws `TaskFailedException`, as the worker does; a handler can throw any `JPyRustException` (`WorkerTimeoutException`, `WorkerBusyException`, ...) to test failure paths. `callAsync` returns a completed or failed future.
+* `calls()` lists every call in order as `Call(task, input, args)`, with `inputText()` for UTF-8 input.
+* To test the Python side, call the function directly with pytest: `@task` returns the function unchanged.
+
 ## Arrays
 
 `NDArray` carries a typed, shaped array to and from a task without JSON or custom encoding. On the wire it is a standard NumPy `.npy` buffer, so the task receives a `numpy.ndarray` and can return one.
