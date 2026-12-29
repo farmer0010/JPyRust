@@ -8,7 +8,7 @@ use std::io::{Read, Write, BufRead, BufReader, BufWriter};
 use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::collections::HashMap;
-use std::process::{Command, Child, Stdio, ChildStdin};
+use std::process::{Command, Child, Stdio, ChildStdin, ChildStderr};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak as WeakArc};
@@ -408,6 +408,44 @@ impl BridgeState {
         }
     }
 
+    fn forward_stderr(&self, stderr: ChildStderr) {
+        let vm = self.java_vm.clone();
+        let target = self
+            .java_vm
+            .attach_current_thread(|env| -> jni::errors::Result<_> {
+                match self.bridge_obj.upgrade_local(env)? {
+                    Some(bridge) => Ok(Some(env.new_weak_ref(&bridge)?)),
+                    None => Ok(None),
+                }
+            })
+            .ok()
+            .flatten();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines() {
+                let Ok(line) = line else { break };
+                let logged = target.as_ref().map(|target| {
+                    vm.attach_current_thread_for_scope(|env| -> jni::errors::Result<bool> {
+                        let Some(bridge) = target.upgrade_local(env)? else {
+                            return Ok(false);
+                        };
+                        let level = env.new_string("WARN")?;
+                        let message = env.new_string(format!("[python] {}", line))?;
+                        env.call_method(
+                            &bridge,
+                            jni_str!("log"),
+                            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
+                            &[JValue::Object(&level), JValue::Object(&message)],
+                        )?;
+                        Ok(true)
+                    })
+                });
+                if !matches!(logged, Some(Ok(true))) {
+                    eprintln!("{}", line);
+                }
+            }
+        });
+    }
+
     #[cfg(target_os = "windows")]
     fn find_python_executable(&self) -> String {
         let path = format!("{}/venv/Scripts/python.exe", self.work_dir);
@@ -463,12 +501,15 @@ impl BridgeState {
             child_cmd.env("JPYRUST_WORKER_SPIN_US", self.spin.as_micros().to_string());
         }
 
-        let child = child_cmd
+        let mut child = child_cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("Failed to spawn Python daemon: {}", e))?;
+        if let Some(stderr) = child.stderr.take() {
+            self.forward_stderr(stderr);
+        }
         let (process, control) = DaemonProcess::start(child, self.spin)?;
 
         wait_for_line(&control, self.startup_timeout, Duration::ZERO, |line| line == "READY")
