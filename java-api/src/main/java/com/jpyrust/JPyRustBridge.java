@@ -36,6 +36,27 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
+/**
+ * Runs Python tasks in worker processes and exchanges their data through shared memory.
+ *
+ * <p>Configure the bridge, call {@link #initialize()} once, then call tasks from any thread; {@link #close()} stops the
+ * workers. The configuration methods return the bridge for chaining and throw {@link IllegalStateException} after
+ * {@code initialize()}. The first {@code initialize()} downloads CPython and installs the requirements into
+ * {@code ~/.jpyrust/<instanceId>}; later starts reuse them.
+ *
+ * <pre>{@code
+ * try (JPyRustBridge bridge = new JPyRustBridge("demo").moduleDir(Path.of("python")).workers(2)) {
+ *     bridge.initialize();
+ *     String reply = bridge.call("ECHO", "hello");
+ * }
+ * }</pre>
+ *
+ * <p>Calls fail with {@link TaskFailedException} when the task raises, {@link WorkerCrashedException} when the worker
+ * process dies, {@link WorkerTimeoutException} when a call runs past its timeout and {@link WorkerBusyException} when
+ * {@link #queueTimeout(Duration)} passes. All of them extend {@link JPyRustException}. Settings can also come from
+ * {@code jpyrust.*} system properties and {@code JPYRUST_*} environment variables, which {@code initialize()} applies on
+ * top of the calls made here.
+ */
 public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
     private static final String DEFAULT_PYTHON_VERSION = "3.12";
@@ -89,28 +110,67 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     private Cleaner.Cleanable cleanable;
     private final ReentrantReadWriteLock lifecycleLock = new ReentrantReadWriteLock();
 
+    /**
+     * Creates a bridge. Nothing starts until {@link #initialize()}.
+     *
+     * @param instanceId names the work directory {@code ~/.jpyrust/<instanceId>}; bridges with different ids have separate
+     *        environments, bridges with the same id share one
+     */
     public JPyRustBridge(String instanceId) {
         this.instanceId = instanceId;
     }
 
+    /**
+     * The pip requirements of the worker environment, instead of the bundled ones ({@code numpy}). A change re-runs
+     * {@code pip install} on the next {@code initialize()}.
+     *
+     * @param file a {@code requirements.txt}
+     * @return this bridge
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge requirements(Path file) {
         requireNotInitialized("requirements");
         this.requirementsFile = file;
         return this;
     }
 
+    /**
+     * Imports every {@code *.py} file in {@code dir} when a worker starts, so their {@code @task} functions can be called.
+     * Can be called more than once.
+     *
+     * @param dir a directory of Python modules
+     * @return this bridge
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge moduleDir(Path dir) {
         requireNotInitialized("moduleDir");
         moduleDirs.add(dir.toAbsolutePath().normalize());
         return this;
     }
 
+    /**
+     * Builds the environment from an existing interpreter, with {@code --system-site-packages}, instead of downloading
+     * CPython. Overrides {@link #pythonVersion(String)}.
+     *
+     * @param interpreter the {@code python} executable
+     * @return this bridge
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge python(Path interpreter) {
         requireNotInitialized("python");
         this.pythonInterpreter = interpreter;
         return this;
     }
 
+    /**
+     * The CPython version to download. Default {@code "3.12"}. A change rebuilds the environment on the next
+     * {@code initialize()}.
+     *
+     * @param version {@code "3.11"}, {@code "3.12"}, {@code "3.13"}, {@code "3.14"} or {@code "3.14t"} (free-threaded)
+     * @return this bridge
+     * @throws IllegalArgumentException for any other version
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge pythonVersion(String version) {
         requireNotInitialized("pythonVersion");
         if (!PythonProvisioner.STANDALONE_PYTHON.containsKey(version)) {
@@ -121,6 +181,16 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    /**
+     * Adds built-in task bundles and their requirements: {@code vision} ({@code YOLO}, {@code EDGE_DETECT}), {@code audio}
+     * ({@code WHISPER}), {@code ml} ({@code NLP_TEXTBLOB}, {@code REGRESSION}), {@code llm} ({@code LLM}) and {@code embedding}
+     * ({@code EMBED}).
+     *
+     * @param names the extras
+     * @return this bridge
+     * @throws IllegalArgumentException for an unknown extra
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge extras(String... names) {
         requireNotInitialized("extras");
         for (String name : names) {
@@ -134,6 +204,14 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    /**
+     * The YOLO model and confidence threshold of the {@code vision} extra. Default {@code yolov8n.pt} and 0.5.
+     *
+     * @param path a model name or file, resolved in the work directory
+     * @param confidence detections below it are dropped
+     * @return this bridge
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge model(String path, float confidence) {
         requireNotInitialized("model");
         this.modelPath = path;
@@ -141,18 +219,39 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    /**
+     * The Whisper model of the {@code audio} extra.
+     *
+     * @param path a model name such as {@code "tiny"} or a checkpoint file
+     * @return this bridge
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge whisperModel(String path) {
         requireNotInitialized("whisperModel");
         this.whisperModelPath = path;
         return this;
     }
 
+    /**
+     * The model of the {@code llm} extra. Each worker loads it at startup.
+     *
+     * @param nameOrPath a Hugging Face model id or a local directory
+     * @return this bridge
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge llmModel(String nameOrPath) {
         requireNotInitialized("llmModel");
         this.llmModel = nameOrPath;
         return this;
     }
 
+    /**
+     * The model of the {@code embedding} extra. Each worker loads it at startup.
+     *
+     * @param nameOrPath a Hugging Face model id or a local directory
+     * @return this bridge
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge embeddingModel(String nameOrPath) {
         requireNotInitialized("embeddingModel");
         this.embeddingModel = nameOrPath;
@@ -162,6 +261,11 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     /**
      * How the {@code llm} extra runs the model: {@code "transformers"} (default; PyTorch on CUDA, MPS or CPU) or
      * {@code "mlx"} (Apple's mlx-lm, Apple Silicon only).
+     *
+     * @param backend {@code "transformers"} or {@code "mlx"}
+     * @return this bridge
+     * @throws IllegalArgumentException for any other backend
+     * @throws IllegalStateException if called after {@code initialize()}
      */
     public synchronized JPyRustBridge llmBackend(String backend) {
         requireNotInitialized("llmBackend");
@@ -172,6 +276,16 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    /**
+     * How long a worker may take to start and a call may take to run. Default 600 s and 300 s. A call past its timeout
+     * kills the worker and throws {@link WorkerTimeoutException}.
+     *
+     * @param startup interpreter start and module import, which includes loading models
+     * @param task one call
+     * @return this bridge
+     * @throws IllegalArgumentException if either is not positive
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge timeouts(Duration startup, Duration task) {
         requireNotInitialized("timeouts");
         if (startup.isNegative() || startup.isZero() || task.isNegative() || task.isZero()) {
@@ -182,6 +296,15 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    /**
+     * How long a call waits for a free worker when all are busy. Past it the call throws {@link WorkerBusyException}.
+     * By default calls wait as long as it takes.
+     *
+     * @param timeout a positive wait
+     * @return this bridge
+     * @throws IllegalArgumentException if it is not positive
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge queueTimeout(Duration timeout) {
         requireNotInitialized("queueTimeout");
         if (timeout.isNegative() || timeout.isZero()) {
@@ -191,6 +314,12 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    /**
+     * A snapshot of the worker pool. It does not wait for or occupy a worker, so a health check or metrics gauge can call it
+     * often.
+     *
+     * @return the slots, idle slots, waiting calls and failures so far
+     */
     public WorkerStats workerStats() {
         lifecycleLock.readLock().lock();
         try {
@@ -202,6 +331,13 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
     }
 
+    /**
+     * Sends the built-in {@code STATUS} task if a worker is free, without waiting for one. On a remote bridge it always
+     * asks the agent.
+     *
+     * @return the worker's status JSON, or empty if every worker is busy
+     * @throws IllegalStateException if the bridge is not initialized
+     */
     public Optional<String> statusIfIdle() {
         if (remoteAddress != null) {
             return Optional.of(untracedText("STATUS", "NONE"));
@@ -253,6 +389,15 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
     }
 
+    /**
+     * How long the caller, the bridge and the worker keep checking for the next message before they sleep. Default 0 (off).
+     * It makes small back-to-back calls faster at the cost of CPU time. Linux and macOS only, and only with {@code threads(1)}.
+     *
+     * @param window 0 to 10 ms
+     * @return this bridge
+     * @throws IllegalArgumentException outside that range
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge spinWait(Duration window) {
         requireNotInitialized("spinWait");
         if (window.isNegative() || window.compareTo(Duration.ofMillis(10)) > 0) {
@@ -262,6 +407,16 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    /**
+     * Runs calls on the workers of a {@link RemoteAgent} on another machine instead of starting Python here
+     * (experimental). The connection has no TLS; reach the agent through an SSH tunnel.
+     *
+     * @param hostAndPort the agent's address, such as {@code "localhost:7000"}
+     * @param token the agent's token
+     * @return this bridge
+     * @throws IllegalArgumentException if the address has no port or the token is empty
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge remote(String hostAndPort, String token) {
         requireNotInitialized("remote");
         int colon = hostAndPort.lastIndexOf(':');
@@ -276,12 +431,29 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    /**
+     * Compresses the data of {@link #remote(String, String)} calls in both directions, skipping data that does not shrink.
+     * Default off. Worth it on slow links with text, JSON or images.
+     *
+     * @param enabled whether to compress
+     * @return this bridge
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge remoteCompression(boolean enabled) {
         requireNotInitialized("remoteCompression");
         this.remoteCompression = enabled;
         return this;
     }
 
+    /**
+     * The number of Python worker processes. Default 1. Calls from different threads run in parallel, one per process.
+     * Replaces {@link #devices(String...)}.
+     *
+     * @param count at least 1
+     * @return this bridge
+     * @throws IllegalArgumentException if it is less than 1
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge workers(int count) {
         requireNotInitialized("workers");
         if (count < 1) {
@@ -292,6 +464,15 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    /**
+     * How many calls each worker process runs at once, on Python threads that share its modules and models. Default 1.
+     * C extensions that release the GIL run in parallel; pure Python does too on {@code "3.14t"}.
+     *
+     * @param count at least 1
+     * @return this bridge
+     * @throws IllegalArgumentException if it is less than 1
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge threads(int count) {
         requireNotInitialized("threads");
         if (count < 1) {
@@ -301,6 +482,16 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    /**
+     * Starts one worker per entry, each pinned to a device: {@code "cuda:N"} shows only GPU N to that worker (as
+     * {@code cuda:0}), {@code "mps"} uses the Apple Silicon GPU and {@code "cpu"} hides every GPU. Replaces
+     * {@link #workers(int)}.
+     *
+     * @param devices {@code "cuda:N"}, {@code "mps"} or {@code "cpu"}, one per worker
+     * @return this bridge
+     * @throws IllegalArgumentException if none is given or one is unknown
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge devices(String... devices) {
         requireNotInitialized("devices");
         if (devices.length == 0) {
@@ -319,16 +510,36 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return this;
     }
 
+    /**
+     * Which torch build pip installs when the requirements include {@code torch}. Default {@code "default"} (PyPI).
+     * A change rebuilds the environment.
+     *
+     * @param build {@code "default"}, {@code "cpu"}, a CUDA build such as {@code "cu121"}, a ROCm build such as
+     *        {@code "rocm6.2"}, or {@code "auto"} to pick from the installed NVIDIA driver
+     * @return this bridge
+     * @throws IllegalArgumentException for an unknown build
+     * @throws IllegalStateException if called after {@code initialize()}
+     */
     public synchronized JPyRustBridge torch(String build) {
         requireNotInitialized("torch");
         this.torchBuild = TorchBuilds.validate(build);
         return this;
     }
 
+    /**
+     * The devices set with {@link #devices(String...)}.
+     *
+     * @return the devices, empty when none were set
+     */
     public synchronized List<String> devices() {
         return devices;
     }
 
+    /**
+     * The torch build: the one requested before {@code initialize()}, the one installed after it ({@code "auto"} resolved).
+     *
+     * @return the build name
+     */
     public synchronized String torchBuild() {
         return initialized ? resolvedTorch : torchBuild;
     }
@@ -376,17 +587,34 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return "JR" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 10);
     }
 
+    /**
+     * Starts the workers in {@code ~/.jpyrust/<instanceId>}. The first start downloads CPython and installs the
+     * requirements; later starts reuse them. Calling it again does nothing.
+     *
+     * @throws JPyRustException if the environment cannot be set up or a worker fails to start
+     */
     public synchronized void initialize() {
         String userHome = System.getProperty("user.home");
         Path defaultWorkDir = Paths.get(userHome, ".jpyrust", instanceId);
         initialize(defaultWorkDir.toString());
     }
 
+    /**
+     * Starts the workers in {@code workDirectory} instead of {@code ~/.jpyrust/<instanceId>}.
+     *
+     * @param workDirectory where the environment and the workers' files go
+     * @throws JPyRustException if the environment cannot be set up or a worker fails to start
+     */
     public synchronized void initialize(String workDirectory) {
         initialize(workDirectory, modelPath, confidence);
     }
 
     /**
+     * Starts the workers with a YOLO model.
+     *
+     * @param workDirectory where the environment and the workers' files go
+     * @param modelPath the YOLO model
+     * @param confidence the YOLO threshold
      * @deprecated Set the model with {@link #model(String, float)} and call {@link #initialize(String)}.
      */
     @Deprecated(since = "4.6.0", forRemoval = true)
@@ -395,7 +623,14 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     /**
-     * @deprecated Set the model with {@link #model(String, float)} and call {@link #initialize(String)}; the shared-memory key is chosen automatically.
+     * Starts the workers with a YOLO model and a shared-memory name.
+     *
+     * @param workDirectory where the environment and the workers' files go
+     * @param modelPath the YOLO model
+     * @param confidence the YOLO threshold
+     * @param memoryKey the shared-memory name
+     * @deprecated Set the model with {@link #model(String, float)} and call {@link #initialize(String)}; the shared-memory
+     *             key is chosen automatically.
      */
     @Deprecated(since = "4.6.0", forRemoval = true)
     public synchronized void initialize(String workDirectory, String modelPath, float confidence, String memoryKey) {
@@ -403,7 +638,15 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     /**
-     * @deprecated Set the models with {@link #model(String, float)} and {@link #whisperModel(String)} and call {@link #initialize(String)}; the shared-memory key is chosen automatically.
+     * Starts the workers with YOLO and Whisper models and a shared-memory name.
+     *
+     * @param workDirectory where the environment and the workers' files go
+     * @param modelPath the YOLO model
+     * @param confidence the YOLO threshold
+     * @param memoryKey the shared-memory name
+     * @param whisperModelPath the Whisper model
+     * @deprecated Set the models with {@link #model(String, float)} and {@link #whisperModel(String)} and call
+     *             {@link #initialize(String)}; the shared-memory key is chosen automatically.
      */
     @Deprecated(since = "4.6.0", forRemoval = true)
     public synchronized void initialize(String workDirectory, String modelPath, float confidence, String memoryKey,
@@ -491,7 +734,12 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     /**
-     * @deprecated Called by the native library to forward its log lines; it will not be public in 5.0. Configure the {@code com.jpyrust} logger instead.
+     * Writes a line from the native library to the {@code com.jpyrust} logger.
+     *
+     * @param level {@code DEBUG}, {@code INFO}, {@code WARN} or {@code ERROR}
+     * @param msg the line
+     * @deprecated Called by the native library to forward its log lines; it will not be public in 5.0. Configure the
+     *             {@code com.jpyrust} logger instead.
      */
     @Deprecated(since = "4.6.0", forRemoval = true)
     public void log(String level, String msg) {
@@ -592,6 +840,16 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return CompletableFuture.supplyAsync(Tracing.withCurrentContext(() -> call(taskName, input, args)), executor);
     }
 
+    /**
+     * Runs a task once per input, in parallel on the free workers, and waits for all of them. On a remote bridge the calls
+     * go in one round trip.
+     *
+     * @param taskName the task name, case-insensitive
+     * @param inputs one input per call
+     * @param args a single line of text every call receives
+     * @return the results, in the order of the inputs
+     * @throws JPyRustException the failure of the first input that failed, after all have finished
+     */
     public List<byte[]> callAll(String taskName, List<byte[]> inputs, String args) {
         requireSingleLine(args);
         requireCommandFields(taskName, args);
@@ -637,7 +895,13 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     /**
-     * @deprecated Use {@code new String(call(task, new byte[0], metadata), UTF_8)}, or {@link #statusIfIdle()} for {@code STATUS}.
+     * Runs a task with no input.
+     *
+     * @param taskType the task name
+     * @param metadata the args
+     * @return the result decoded as UTF-8
+     * @deprecated Use {@code new String(call(task, new byte[0], metadata), UTF_8)}, or {@link #statusIfIdle()} for
+     *             {@code STATUS}.
      */
     @Deprecated(since = "4.6.0", forRemoval = true)
     public String sendTask(String taskType, String metadata) {
@@ -700,6 +964,14 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
     }
 
+    /**
+     * Runs a task on UTF-8 text with empty {@code args}.
+     *
+     * @param taskName the task name, case-insensitive
+     * @param input the text the task receives as {@code data} bytes
+     * @return the task's result decoded as UTF-8
+     * @see #call(String, byte[], String)
+     */
     public String call(String taskName, String input) {
         byte[] result = call(taskName, input.getBytes(java.nio.charset.StandardCharsets.UTF_8), "");
         return new String(result, java.nio.charset.StandardCharsets.UTF_8);
@@ -770,6 +1042,15 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
     }
 
+    /**
+     * Runs a task that {@code yield}s, on UTF-8 text with empty {@code args}, and reads its values as text. Close the stream
+     * to stop the task early.
+     *
+     * @param taskName the task name, case-insensitive
+     * @param input the text the task receives as {@code data} bytes
+     * @return the values the task yields, decoded as UTF-8
+     * @see #callStream(String, byte[], String)
+     */
     public Stream<String> callStream(String taskName, String input) {
         return callStream(taskName, input.getBytes(java.nio.charset.StandardCharsets.UTF_8), "")
                 .map(chunk -> new String(chunk, java.nio.charset.StandardCharsets.UTF_8));
@@ -911,11 +1192,26 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
     }
 
+    /**
+     * Runs a task on an array, which the task receives as a {@code numpy.ndarray}.
+     *
+     * @param taskName the task name, case-insensitive
+     * @param input the array
+     * @param args a single line of text the task receives as {@code args}
+     * @return the array the task returned
+     * @throws JPyRustException if the task did not return an array
+     */
     public NDArray call(String taskName, NDArray input, String args) {
         return toArray(taskName, call(taskName, input.npyBytes(), args));
     }
 
-    /** Copies an array into shared memory once, so several calls can use it without sending it again. Experimental. */
+    /**
+     * Copies an array into shared memory once, so several calls can use it without sending it again (experimental).
+     *
+     * @param input the array
+     * @return a reference to the copy; close it to free the memory
+     * @throws IllegalStateException if the bridge is not initialized
+     */
     public ArrayRef put(NDArray input) {
         // macOS limits shared memory names to 31 characters.
         String name = "jpr_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 24);
@@ -933,7 +1229,15 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
     }
 
-    /** Runs a task on a referenced array and leaves its result in shared memory. Experimental. */
+    /**
+     * Runs a task on a referenced array and leaves its result in shared memory (experimental).
+     *
+     * @param taskName the task name, case-insensitive
+     * @param input an array from {@link #put(NDArray)} or an earlier {@code callRef} on this bridge
+     * @param args a single line of text the task receives as {@code args}
+     * @return a reference to the task's result; close it to free the memory
+     * @throws JPyRustException if the task did not return an array
+     */
     public ArrayRef callRef(String taskName, ArrayRef input, String args) {
         requireSingleLine(args);
         if (remoteAddress != null) {
@@ -954,14 +1258,35 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
     }
 
+    /**
+     * Runs a task on an array without blocking the caller.
+     *
+     * @param taskName the task name, case-insensitive
+     * @param input the array
+     * @param args a single line of text the task receives as {@code args}
+     * @return a future completed with the array the task returned
+     */
     public CompletableFuture<NDArray> callAsync(String taskName, NDArray input, String args) {
         return callAsync(taskName, input.npyBytes(), args).thenApply(result -> toArray(taskName, result));
     }
 
+    /**
+     * Builds a typed interface over this bridge's tasks; see {@link TaskCalls#proxy(Class, TaskCalls)}.
+     *
+     * @param type the interface
+     * @param <T> the interface
+     * @return the proxy
+     */
     public <T> T proxy(Class<T> type) {
         return TaskCalls.proxy(type, this);
     }
 
+    /**
+     * Starts building a {@link Batcher} that groups single-array calls into batches for {@code taskName}.
+     *
+     * @param taskName the task name, case-insensitive
+     * @return the builder
+     */
     public Batcher.Builder batcher(String taskName) {
         return new Batcher.Builder(this, taskName);
     }
@@ -982,6 +1307,14 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     /**
+     * Runs the {@code YOLO} task.
+     *
+     * @param data the encoded image, read from index 0
+     * @param length how many bytes of {@code data}
+     * @param width the image width
+     * @param height the image height
+     * @param channels the image channels
+     * @return the detections as JSON bytes
      * @deprecated Use {@code call("YOLO", imageBytes, width + " " + height + " " + channels)}.
      */
     @Deprecated(since = "4.6.0", forRemoval = true)
@@ -992,6 +1325,15 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     /**
+     * Runs the {@code YOLO} task with a request id.
+     *
+     * @param data the encoded image, read from index 0
+     * @param length how many bytes of {@code data}
+     * @param width the image width
+     * @param height the image height
+     * @param channels the image channels
+     * @param requestId an id for the worker's logs
+     * @return the detections as JSON bytes
      * @deprecated Use {@code call("YOLO", imageBytes, width + " " + height + " " + channels)}.
      */
     @Deprecated(since = "4.6.0", forRemoval = true)
@@ -1001,6 +1343,12 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     /**
+     * Runs the {@code WHISPER} task.
+     *
+     * @param data the WAV bytes, read from index 0
+     * @param length how many bytes of {@code data}
+     * @param sampleRate the sample rate
+     * @return the transcript as UTF-8 bytes
      * @deprecated Use {@code call("WHISPER", audioBytes, String.valueOf(sampleRate))}.
      */
     @Deprecated(since = "4.6.0", forRemoval = true)
@@ -1011,6 +1359,13 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     /**
+     * Runs the {@code EDGE_DETECT} task.
+     *
+     * @param imageData the raw pixels
+     * @param width the image width
+     * @param height the image height
+     * @param channels the image channels
+     * @return the edges as JPEG bytes
      * @deprecated Use {@code call("EDGE_DETECT", pixels, width + " " + height + " " + channels)}.
      */
     @Deprecated(since = "4.6.0", forRemoval = true)
@@ -1019,6 +1374,10 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     /**
+     * Runs the {@code NLP_TEXTBLOB} task.
+     *
+     * @param text the text
+     * @return the sentiment
      * @deprecated Use {@code call("NLP_TEXTBLOB", text)}.
      */
     @Deprecated(since = "4.6.0", forRemoval = true)
@@ -1027,6 +1386,10 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     /**
+     * Runs the {@code REGRESSION} task.
+     *
+     * @param jsonPoints {@code [x, y]} pairs as JSON
+     * @return the slope and intercept
      * @deprecated Use {@code call("REGRESSION", jsonPoints)}.
      */
     @Deprecated(since = "4.6.0", forRemoval = true)
@@ -1035,7 +1398,16 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     }
 
     /**
-     * @deprecated Starts a new Python process for every call; use {@link #call(String, byte[], String)} with a running worker.
+     * Runs {@code ai_worker.py} once in a new Python process on an image.
+     *
+     * @param data the image, read from index 0
+     * @param length how many bytes of {@code data}
+     * @param width the image width
+     * @param height the image height
+     * @param channels the image channels
+     * @return the process output, or an error message
+     * @deprecated Starts a new Python process for every call; use {@link #call(String, byte[], String)} with a running
+     *             worker.
      */
     @Deprecated(since = "4.6.0", forRemoval = true)
     public String runPythonRaw(ByteBuffer data, int length, int width, int height, int channels) {
@@ -1133,6 +1505,10 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         }
     }
 
+    /**
+     * Waits for calls that are running to return, then stops the workers and frees their shared memory. Closing twice,
+     * or closing a bridge that was never initialized, does nothing.
+     */
     public synchronized void close() {
         lifecycleLock.writeLock().lock();
         try {

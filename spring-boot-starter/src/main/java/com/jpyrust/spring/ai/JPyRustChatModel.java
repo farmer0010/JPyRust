@@ -32,11 +32,21 @@ public class JPyRustChatModel implements ChatModel {
     private final TaskCalls calls;
     private final ChatOptions defaults;
 
-    /** Uses the task's own defaults: 256 new tokens, temperature 0 (greedy). */
+    /**
+     * Uses the task's own defaults: 256 new tokens, temperature 0 (greedy).
+     *
+     * @param calls where the {@code LLM} calls go, usually the {@link com.jpyrust.spring.JPyRustTemplate} bean
+     */
     public JPyRustChatModel(TaskCalls calls) {
         this(calls, ChatOptions.builder().maxTokens(256).temperature(0.0).build());
     }
 
+    /**
+     * Uses {@code defaults} for the options a prompt does not set.
+     *
+     * @param calls where the {@code LLM} calls go
+     * @param defaults the {@code maxTokens} and {@code temperature} to fall back on
+     */
     public JPyRustChatModel(TaskCalls calls, ChatOptions defaults) {
         this.calls = calls;
         this.defaults = defaults;

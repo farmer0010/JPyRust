@@ -141,3 +141,12 @@ tasks.named<org.cyclonedx.gradle.CyclonedxDirectTask>("cyclonedxDirectBom") {
     componentGroup.set("io.github.farmer0010")
     componentName.set("jpyrust")
 }
+
+tasks.javadoc {
+    (options as StandardJavadocDocletOptions).apply {
+        addBooleanOption("Xdoclint:all", true)
+        addBooleanOption("Werror", true)
+        addStringOption("-show-packages", "exported")
+        addBooleanOption("Xdoclint/package:com.jpyrust", true)
+    }
+}
