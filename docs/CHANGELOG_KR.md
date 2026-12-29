@@ -1,6 +1,6 @@
 # 변경 이력
 
-* **Unreleased**
+* **v4.6.0**
     * **Deprecated:** 작업별 메서드 `processImage`, `processAudio`, `processEdgeDetection`, `processNlp`, `processRegression`, `sendTask`, `runPythonRaw`와 모델 경로를 받는 `initialize` 오버로드, 공개 `log(level, message)` 콜백을 `@Deprecated(since = "4.6.0", forRemoval = true)`로 표시했고 5.0에서 제거합니다. 모두 대체 방법이 있으며 대부분 `call(task, input, args)`입니다. [4.6.0에서 deprecated된 API](COMPATIBILITY.md#deprecated-in-460)를 보세요. 내장 작업과 extras는 그대로 남습니다. `doctor`와 `setup`은 이제 `statusIfIdle()`로 워커 상태를 묻습니다.
 
 * **v4.5.0**
