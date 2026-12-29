@@ -1,6 +1,6 @@
 # Changelog
 
-* **Unreleased**
+* **v4.6.0**
     * **Deprecated:** The per-task methods `processImage`, `processAudio`, `processEdgeDetection`, `processNlp`, `processRegression`, `sendTask` and `runPythonRaw`, the `initialize` overloads that take a model path, and the public `log(level, message)` callback are marked `@Deprecated(since = "4.6.0", forRemoval = true)` and will be removed in 5.0. Each has a replacement, mostly `call(task, input, args)`; see [Deprecated in 4.6.0](COMPATIBILITY.md#deprecated-in-460). The built-in tasks and extras stay. `doctor` and `setup` now ask for the worker status through `statusIfIdle()`.
 
 * **v4.5.0**
