@@ -11,6 +11,12 @@ def echo(data, args):
     return data
 
 
+@task("STDERR")
+def stderr(data, args):
+    print(data.decode(), file=sys.stderr, flush=True)
+    return data
+
+
 @task("DOUBLE")
 def double(data, args):
     return data * 2
