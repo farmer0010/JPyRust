@@ -1,6 +1,6 @@
 # 변경 이력
 
-* **Unreleased**
+* **v4.4.0**
     * **기능:** `FakeTaskCalls`는 단위 테스트용 메모리 내 `TaskCalls`입니다. `on`, `onText`, `onStream`으로 작업마다 Java 핸들러를 등록해 코드나 `TaskCalls.proxy(...)`에 넘기고, `calls()`로 들어온 호출을 확인합니다. Python 워커를 띄우지 않습니다.
     * **동작 변경:** 워커의 stderr를 더 이상 JVM 프로세스가 물려받지 않습니다. Python이 거기 쓰는 줄(`print(..., file=sys.stderr)`, `logging`, 경고, traceback, import에 실패한 모듈)은 `com.jpyrust` 로거가 WARNING으로 `[<instanceId>] [python] <줄>` 형태로 남깁니다. 그래서 SLF4J/Logback과 JSON 로그 파이프라인을 우회하지 않고 거칩니다.
     * **기능:** `queueTimeout(Duration)`(스타터: `jpyrust.queue-timeout`)으로 워커가 모두 바쁠 때 호출이 빈 워커를 기다리는 시간을 제한합니다. 시간을 넘기면 무한정 기다리지 않고 새 `WorkerBusyException`으로 실패합니다. 기본값은 지금처럼 기다립니다.
