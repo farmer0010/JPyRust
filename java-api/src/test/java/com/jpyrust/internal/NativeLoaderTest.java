@@ -2,6 +2,7 @@ package com.jpyrust.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -32,5 +33,20 @@ public class NativeLoaderTest {
         String ext = os.contains("win") ? ".dll" : os.contains("mac") ? ".dylib" : ".so";
         String path = "/natives/" + NativeLoader.platformDir(osDir) + "/jpyrust" + ext;
         assertNotNull(NativeLoader.class.getResource(path), "missing bundled native: " + path);
+    }
+
+    @Test
+    public void unsupportedPlatformMessageListsSupportedPlatforms() {
+        String message = NativeLoader.notFoundMessage("linux-riscv64", "jpyrust.so", new String[] {"/natives/linux-riscv64/jpyrust.so"});
+        assertTrue(message.contains("no native library for linux-riscv64"), message);
+        assertTrue(message.contains("os.arch="), message);
+        assertTrue(message.contains("linux-aarch64-musl"), message);
+    }
+
+    @Test
+    public void supportedPlatformMissingFromJarPointsToMavenCentral() {
+        String message = NativeLoader.notFoundMessage("linux-aarch64", "jpyrust.so", new String[] {"/natives/linux-aarch64/jpyrust.so"});
+        assertTrue(message.contains("io.github.farmer0010:jpyrust"), message);
+        assertTrue(message.contains("/natives/linux-aarch64/jpyrust.so"), message);
     }
 }

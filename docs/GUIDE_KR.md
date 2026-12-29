@@ -26,54 +26,70 @@ Java 애플리케이션에서 JPyRust를 설치하고, 초기화하고, 호출�
 | 항목 | 요구 사항 |
 | :--- | :--- |
 | Java | 17 이상 |
-| 플랫폼 | Windows, macOS, Linux (x86_64) |
+| 플랫폼 | Windows x86_64, macOS(Apple Silicon, Intel), Linux x86_64·aarch64(glibc 또는 musl/Alpine). [호환성](COMPATIBILITY.md) 참고 |
 | Python | 필요 없음. Windows·macOS·Linux 모두 첫 실행 때 체크섬 검증된 포터블 CPython(python-build-standalone, 기본 3.12, `pythonVersion(...)`으로 3.11, 3.13, 3.14)을 내려받아 격리된 venv를 만듭니다. Alpine(musl)도 지원합니다. |
-| Docker | glibc 이미지에서 동작합니다. 첫 실행 때 컨테이너 안으로 Python을 내려받습니다. |
+| Docker | glibc와 Alpine 이미지에서 동작합니다. [이미지에 미리 준비](#docker-이미지에-python-미리-준비하기)하지 않으면 첫 실행 때 컨테이너 안으로 Python을 내려받습니다. |
 
 ## 설치
 
-`build.gradle.kts`에 JitPack 저장소와 의존성을 추가하세요:
+Maven Central에서 의존성을 추가하세요.
+
+Gradle (`build.gradle.kts`):
 
 ```kotlin
-repositories {
-    maven { url = uri("https://jitpack.io") }
-}
-
 dependencies {
-    implementation("com.github.farmer0010.JPyRust:JPyRust:v4.3.0")
+    implementation("io.github.farmer0010:jpyrust:4.3.0")
+    // Spring Boot: implementation("io.github.farmer0010:jpyrust-spring-boot-starter:4.3.0")
 }
 ```
 
+Maven (`pom.xml`):
+
+```xml
+<dependency>
+    <groupId>io.github.farmer0010</groupId>
+    <artifactId>jpyrust</artifactId>
+    <version>4.3.0</version>
+</dependency>
+<!-- Spring Boot: artifactId jpyrust-spring-boot-starter -->
+```
+
+JitPack(`com.github.farmer0010.JPyRust:JPyRust:<tag>`)도 모든 태그를 계속 제공하지만, 그 JAR에는 Linux x86_64, macOS Apple Silicon, Windows x86_64용 네이티브만 들어 있습니다. Linux aarch64, Alpine, Intel Mac에서는 Maven Central을 쓰세요.
+
 ## 기본 사용법
+
+Python 함수를 작업으로 등록하고 Java에서 호출합니다:
+
+```python
+# python/tasks/text_tasks.py
+from jpyrust import task
+
+@task("WORD_COUNT")
+def word_count(data: bytes, args: str):
+    return {"words": len(data.decode("utf-8").split())}
+```
 
 ```java
 import com.jpyrust.JPyRustBridge;
-import java.nio.ByteBuffer;
+import java.nio.file.Path;
 
-public class VisionService {
-    public void detect(byte[] jpegBytes) {
-        JPyRustBridge bridge = new JPyRustBridge("cam1");
-        bridge.initialize(); // ~/.jpyrust/cam1 에 워커 프로세스 생성
-
-        ByteBuffer buf = ByteBuffer.allocateDirect(jpegBytes.length);
-        buf.put(jpegBytes);
-        buf.flip();
-
-        byte[] result = bridge.processImage(buf, jpegBytes.length, 0, 0, 0);
-        System.out.println(new String(result)); // {"detections": [...]}
-
-        bridge.close();
+public class TextService {
+    public String countWords(String text) {
+        try (JPyRustBridge bridge = new JPyRustBridge("text").moduleDir(Path.of("python/tasks"))) {
+            bridge.initialize(); // 첫 실행 때 ~/.jpyrust/text 에 Python을 준비
+            return bridge.call("WORD_COUNT", text); // {"words": 2}
+        }
     }
 }
 ```
 
+실제 애플리케이션에서는 브리지를 한 번 만들어 재사용하세요. `initialize()`가 띄운 Python 워커는 `close()`할 때까지 떠 있습니다.
+
 처음 써보시는 분들이 헷갈리기 쉬운 부분들:
 
-- **`initialize()`는 처음 한 번만 느립니다.** 인스턴스 디렉터리별로 첫 호출에서 Python 환경을 구성하고(Windows는 임베디드 배포판, macOS/Linux는 venv) 의존성을 설치하는데, 네트워크/플랫폼에 따라 수 초에서 수 분까지 걸릴 수 있습니다. 이후 실행은 `~/.jpyrust/<instanceId>/`의 `.installed` 마커를 보고 재사용해서 빠릅니다.
-- **`processImage`는 인코딩된 이미지**(JPEG/PNG 바이트, 즉 `.jpg` 파일을 그대로 읽거나 `ImageIO`/OpenCV `imencode`로 만든 바이트)를 기대합니다. 원본 픽셀 배열이 아닙니다. 내부적으로 OpenCV `imdecode`로 디코딩하기 때문에 이 태스크에서는 `width`/`height`/`channels` 인자가 실제로 쓰이지 않습니다 — 모르면 `0`을 넘기셔도 됩니다.
-- **`ByteBuffer`는 반드시 direct 버퍼**(`ByteBuffer.allocateDirect(...)`)여야 합니다 — 네이티브 쪽이 원시 메모리 주소로 직접 읽기 때문입니다.
-- **다 쓰면 항상 `close()`를 호출**하세요. 안 그러면 상시 대기 중인 Python 워커 프로세스가 백그라운드에 계속 남아있습니다.
-
+- **`initialize()`는 처음 한 번만 느립니다.** 인스턴스 디렉터리별로 첫 호출에서 포터블 CPython을 내려받고 venv를 만들어 의존성을 설치합니다. 네트워크와 패키지에 따라 수 초에서 수 분까지 걸리고, 각 단계는 `com.jpyrust` 로거가 INFO로 남깁니다. `pip install`이 실패하면 예외 끝에 pip 출력의 마지막 줄들이 붙습니다. 이후 실행은 `~/.jpyrust/<instanceId>/`의 `.installed` 마커를 보고 재사용해서 빠릅니다.
+- **다 쓰면 항상 `close()`를 호출**하세요(또는 try-with-resources). 안 그러면 상시 대기 중인 Python 워커 프로세스가 백그라운드에 계속 남아있습니다.
+- 배열, 스트리밍, 타입 지정 호출과 모든 옵션은 [README 빠른 시작](README_KR.md)과 [API 문서](API.md)를 보세요.
 ## 초기화 옵션
 
 ```java
@@ -96,7 +112,7 @@ bridge.initialize("/var/lib/myapp/cam1", "custom_model.pt", 0.25f, "my-session-k
 
 ## 태스크 종류
 
-각 태스크 종류는 `JPyRustBridge`에 각자의 public 메서드가 있습니다. 내부적으로는 전부 같은 네이티브 `executeTask` 호출을 거치고, 상시 대기 데몬이 태스크 이름으로 분기합니다.
+이 내장 태스크들은 JPyRust 초기 버전부터 있던 것이고 `vision`이나 `ml` extras가 필요합니다. 새 코드는 [기본 사용법](#기본-사용법)처럼 직접 작업을 등록하세요. 각 태스크 종류는 `JPyRustBridge`에 각자의 public 메서드가 있습니다. 내부적으로는 전부 같은 네이티브 `executeTask` 호출을 거치고, 상시 대기 데몬이 태스크 이름으로 분기합니다.
 
 ### YOLO 객체 탐지
 
@@ -104,6 +120,8 @@ bridge.initialize("/var/lib/myapp/cam1", "custom_model.pt", 0.25f, "my-session-k
 byte[] result = bridge.processImage(directBuffer, length, width, height, channels);
 // -> {"detections": [{"bbox": [x, y, w, h], "label": "person", "score": 0.87}, ...]}
 ```
+
+`processImage`는 인코딩된 이미지(JPEG/PNG 바이트, 즉 `.jpg` 파일을 그대로 읽은 바이트)를 기대합니다. 원본 픽셀 배열이 아닙니다. OpenCV `imdecode`로 디코딩하므로 `width`/`height`/`channels`는 쓰이지 않고 `0`을 넘겨도 됩니다. `ByteBuffer`는 반드시 direct 버퍼(`ByteBuffer.allocateDirect(...)`)여야 합니다. 네이티브 쪽이 메모리 주소로 직접 읽기 때문입니다.
 
 직접 요청 ID를 지정할 수 있는 오버로드도 있습니다(로그/트레이스 연결에 유용):
 
@@ -156,7 +174,7 @@ cam2.initialize();
 
 - **Windows / macOS / Linux**: python-build-standalone의 포터블 CPython을 내려받아 SHA-256을 검증하고 `~/.jpyrust/cache`에 캐시한 뒤, 그걸로 전용 venv(`~/.jpyrust/<instanceId>/venv`)를 만듭니다. 미리 설치할 것은 없습니다. `pythonVersion("3.12")` 이상으로 더 새 인터프리터를 고를 수 있고, 바꾸면 venv를 다시 만듭니다.
 - **Docker**: glibc 기반 이미지에서 동작하며, [이미지에 미리 준비](#docker-이미지에-python-미리-준비하기)하지 않으면 첫 `initialize()`가 컨테이너 안으로 Python을 내려받습니다. Docker 기본값(64MB)보다 큰 공유 메모리 버퍼가 필요하면 `--shm-size`를 늘리세요(더 큰 데이터는 파일로 넘어감).
-- 세 플랫폼 모두 대응하는 네이티브 라이브러리(`jpyrust.dll` / `jpyrust.dylib` / `jpyrust.so`)가 JAR 안에 들어있습니다 — 배포된 아티팩트를 쓸 때는 직접 빌드할 필요가 없습니다.
+- Maven Central JAR에는 일곱 플랫폼(macOS Apple Silicon·Intel, glibc·musl의 Linux x86_64·aarch64, Windows x86_64)용 네이티브 라이브러리가 들어 있어서 직접 빌드할 필요가 없습니다. 그 밖의 플랫폼에서는 감지한 `os.name`/`os.arch`와 지원 목록을 알려 주는 메시지와 함께 로드가 실패합니다.
 
 ## Docker 이미지에 Python 미리 준비하기
 

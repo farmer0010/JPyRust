@@ -44,7 +44,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         try {
             NativeLoader.load("jpyrust");
         } catch (Throwable e) {
-            throw new RuntimeException("Fatal: Native library load failed", e);
+            throw new RuntimeException("Fatal: " + e.getMessage(), e);
         }
     }
 

@@ -26,54 +26,70 @@ A hands-on guide to installing, initializing, and calling JPyRust from a Java ap
 | Component | Requirement |
 | :--- | :--- |
 | Java | 17+ |
-| Platform | Windows, macOS, or Linux (x86_64) |
+| Platform | Windows x86_64, macOS (Apple Silicon or Intel), Linux x86_64 or aarch64 (glibc or musl/Alpine); see [Compatibility](COMPATIBILITY.md) |
 | Python | Nothing. JPyRust downloads a checksum-verified portable CPython (python-build-standalone, 3.12 by default, 3.11, 3.13 and 3.14 with `pythonVersion(...)`) on first run and builds an isolated venv from it, on Windows, macOS and Linux. Alpine (musl) is covered too. |
-| Docker | Works on glibc images; the first run downloads Python into the container. |
+| Docker | Works on glibc and Alpine images; the first run downloads Python into the container unless it is [prepared in the image](#preparing-python-in-a-docker-image). |
 
 ## Installation
 
-Add JitPack and the dependency to `build.gradle.kts`:
+Add the dependency from Maven Central.
+
+Gradle (`build.gradle.kts`):
 
 ```kotlin
-repositories {
-    maven { url = uri("https://jitpack.io") }
-}
-
 dependencies {
-    implementation("com.github.farmer0010.JPyRust:JPyRust:v4.3.0")
+    implementation("io.github.farmer0010:jpyrust:4.3.0")
+    // Spring Boot: implementation("io.github.farmer0010:jpyrust-spring-boot-starter:4.3.0")
 }
 ```
 
+Maven (`pom.xml`):
+
+```xml
+<dependency>
+    <groupId>io.github.farmer0010</groupId>
+    <artifactId>jpyrust</artifactId>
+    <version>4.3.0</version>
+</dependency>
+<!-- Spring Boot: artifactId jpyrust-spring-boot-starter -->
+```
+
+JitPack (`com.github.farmer0010.JPyRust:JPyRust:<tag>`) still serves every tag, but its JAR carries natives for Linux x86_64, macOS Apple Silicon and Windows x86_64 only. Use Maven Central on Linux aarch64, Alpine or an Intel Mac.
+
 ## Basic Usage
+
+Write a Python function, register it as a task, and call it from Java:
+
+```python
+# python/tasks/text_tasks.py
+from jpyrust import task
+
+@task("WORD_COUNT")
+def word_count(data: bytes, args: str):
+    return {"words": len(data.decode("utf-8").split())}
+```
 
 ```java
 import com.jpyrust.JPyRustBridge;
-import java.nio.ByteBuffer;
+import java.nio.file.Path;
 
-public class VisionService {
-    public void detect(byte[] jpegBytes) {
-        JPyRustBridge bridge = new JPyRustBridge("cam1");
-        bridge.initialize(); // spawns the worker in ~/.jpyrust/cam1
-
-        ByteBuffer buf = ByteBuffer.allocateDirect(jpegBytes.length);
-        buf.put(jpegBytes);
-        buf.flip();
-
-        byte[] result = bridge.processImage(buf, jpegBytes.length, 0, 0, 0);
-        System.out.println(new String(result)); // {"detections": [...]}
-
-        bridge.close();
+public class TextService {
+    public String countWords(String text) {
+        try (JPyRustBridge bridge = new JPyRustBridge("text").moduleDir(Path.of("python/tasks"))) {
+            bridge.initialize(); // provisions Python in ~/.jpyrust/text on the first run
+            return bridge.call("WORD_COUNT", text); // {"words": 2}
+        }
     }
 }
 ```
 
+In a real application, create the bridge once and reuse it; `initialize()` starts a Python worker that stays up until `close()`.
+
 A few things worth calling out for first-time users:
 
-- **`initialize()` is slow the first time, fast after that.** The first call per instance directory provisions Python (embedded on Windows, a venv on macOS/Linux) and installs dependencies — this can take from several seconds to a couple of minutes depending on your network and platform. Subsequent runs reuse it via a `.installed` marker in `~/.jpyrust/<instanceId>/`.
-- **`processImage` expects an *encoded* image** (JPEG/PNG bytes, e.g. what you'd read straight from a `.jpg` file or get from `ImageIO`/OpenCV's `imencode`), not a raw pixel buffer. It's decoded internally with OpenCV's `imdecode`, so the `width`/`height`/`channels` arguments are not used for this task type — pass `0` if you don't have them handy.
-- **`ByteBuffer` must be direct** (`ByteBuffer.allocateDirect(...)`) — the native side reads it via its raw memory address.
-- **Always call `close()`** when you're done with an instance, or the persistent Python worker process keeps running in the background.
-
+- **`initialize()` is slow the first time, fast after that.** The first call per instance directory downloads a portable CPython, builds a venv and installs dependencies. This takes from several seconds to minutes depending on your network and the packages; each step is logged at INFO by the `com.jpyrust` logger. If `pip install` fails, the exception ends with the last lines of pip's output. Later runs reuse the environment via a `.installed` marker in `~/.jpyrust/<instanceId>/`.
+- **Always call `close()`** (or use try-with-resources) when you're done with an instance, or the persistent Python worker process keeps running in the background.
+- For arrays, streaming, typed calls and every option, see the [README Quick Start](../README.md#-quick-start) and the [API reference](API.md).
 ## Initialization Options
 
 ```java
@@ -96,7 +112,7 @@ bridge.initialize("/var/lib/myapp/cam1", "custom_model.pt", 0.25f, "my-session-k
 
 ## Task Types
 
-Each task type has its own public method on `JPyRustBridge`. Internally they all go through the same native `executeTask` call — the persistent daemon dispatches by task name.
+These built-in tasks come from the first versions of JPyRust and need the `vision` or `ml` extras; new code should register its own tasks as in [Basic Usage](#basic-usage). Each task type has its own public method on `JPyRustBridge`. Internally they all go through the same native `executeTask` call — the persistent daemon dispatches by task name.
 
 ### YOLO Object Detection
 
@@ -104,6 +120,8 @@ Each task type has its own public method on `JPyRustBridge`. Internally they all
 byte[] result = bridge.processImage(directBuffer, length, width, height, channels);
 // -> {"detections": [{"bbox": [x, y, w, h], "label": "person", "score": 0.87}, ...]}
 ```
+
+`processImage` expects an *encoded* image (JPEG/PNG bytes, e.g. what you'd read straight from a `.jpg` file), not a raw pixel buffer; it is decoded with OpenCV's `imdecode`, so `width`/`height`/`channels` are not used and can be `0`. The `ByteBuffer` must be direct (`ByteBuffer.allocateDirect(...)`), because the native side reads it by address.
 
 There's also an overload that lets you supply your own request ID (useful for correlating logs/traces):
 
@@ -156,7 +174,7 @@ Work directories default to `~/.jpyrust/<instanceId>`, so different `instanceId`
 
 - **Windows / macOS / Linux**: JPyRust downloads a portable CPython from python-build-standalone, verifies its SHA-256, caches it in `~/.jpyrust/cache` and builds a private venv (`~/.jpyrust/<instanceId>/venv`) from it. Nothing has to be installed beforehand. `pythonVersion("3.12")` and up pick a newer interpreter; changing it rebuilds the venv.
 - **Docker**: glibc-based images work; the first `initialize()` downloads Python into the container unless you [prepare it in the image](#preparing-python-in-a-docker-image). Raise `--shm-size` for shared-memory buffers above Docker's 64 MB default (larger payloads fall back to files).
-- All three platforms ship a matching native library (`jpyrust.dll` / `jpyrust.dylib` / `jpyrust.so`) inside the JAR — you don't need to build anything yourself to use the published artifact.
+- The Maven Central JAR ships native libraries for seven platforms (macOS Apple Silicon and Intel, Linux x86_64 and aarch64 with glibc or musl, Windows x86_64), so you don't need to build anything yourself. On another platform, loading fails with a message that names the detected `os.name`/`os.arch` and the supported list.
 
 ## Preparing Python in a Docker Image
 

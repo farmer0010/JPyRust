@@ -18,6 +18,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -273,14 +274,15 @@ final class PythonProvisioner {
         return target;
     }
 
-    private void runOrFail(String failureMessage, Path workingDir, String... command) throws Exception {
+    void runOrFail(String failureMessage, Path workingDir, String... command) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.directory(workingDir.toFile());
         pb.redirectErrorStream(true);
         Process process = pb.start();
-        drainQuietly(process);
+        ArrayDeque<String> tail = drainQuietly(process);
         if (process.waitFor() != 0) {
-            throw new RuntimeException(failureMessage);
+            throw new RuntimeException(tail.isEmpty() ? failureMessage
+                    : failureMessage + "\nLast output:\n" + String.join("\n", tail));
         }
     }
 
@@ -311,6 +313,7 @@ final class PythonProvisioner {
 
         if (!Files.exists(markerFile)) {
             deleteRecursively(venvDir);
+            log("INFO", "Creating Python venv at " + venvDir);
             if (pythonInterpreter != null) {
                 runOrFail("Failed to create venv with " + pythonInterpreter + " at: " + venvDir, targetDir,
                         pythonInterpreter.toString(), "-m", "venv", "--system-site-packages", venvDir.toString());
@@ -322,6 +325,7 @@ final class PythonProvisioner {
         }
 
         if (!isInstalled(markerFile, requirementsHash)) {
+            log("INFO", "Installing Python packages into " + venvDir + "; the first run can take several minutes");
             runOrFail("Failed to update setuptools in " + venvDir, targetDir,
                     venvPython.toString(), "-m", "pip", "install", SETUPTOOLS);
             if (!resolvedTorch.equals(TorchBuilds.DEFAULT)) {
@@ -331,28 +335,30 @@ final class PythonProvisioner {
                 runOrFail("pip install failed for the " + resolvedTorch + " build of torch in " + venvDir, targetDir,
                         command.toArray(String[]::new));
             }
-            ProcessBuilder pipPb = new ProcessBuilder(
+            runOrFail("pip install failed for requirements.txt in " + venvDir, targetDir,
                     venvPython.toString(), "-m", "pip", "install", "-r", requirements.toString());
-            pipPb.directory(targetDir.toFile());
-            pipPb.redirectErrorStream(true);
-            Process pipProc = pipPb.start();
-            drainQuietly(pipProc);
-            if (pipProc.waitFor() != 0) {
-                throw new RuntimeException("pip install failed for requirements.txt in " + venvDir);
-            }
 
             Files.writeString(markerFile, requirementsHash);
+            log("INFO", "Python packages installed in " + venvDir);
         }
 
         this.pythonExe = venvPython;
     }
 
-    private void drainQuietly(Process process) throws Exception {
+    static final int OUTPUT_TAIL_LINES = 20;
+
+    private ArrayDeque<String> drainQuietly(Process process) throws Exception {
+        ArrayDeque<String> tail = new ArrayDeque<>();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                log("DEBUG", line);
+                log(line.startsWith("Collecting ") ? "INFO" : "DEBUG", line);
+                if (tail.size() == OUTPUT_TAIL_LINES) {
+                    tail.removeFirst();
+                }
+                tail.addLast(line);
             }
         }
+        return tail;
     }
 }

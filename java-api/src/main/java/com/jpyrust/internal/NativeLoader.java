@@ -2,6 +2,7 @@ package com.jpyrust.internal;
 
 import java.io.*;
 import java.nio.file.*;
+import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -69,9 +70,7 @@ public class NativeLoader {
             }
 
             if (is == null) {
-                String msg = "Native library not found in classpath: " + filename + " (tried: "
-                        + String.join(", ", resourcePaths) + ")";
-                throw new FileNotFoundException(msg);
+                throw new FileNotFoundException(notFoundMessage(platformDir, filename, resourcePaths));
             }
 
             Path tempPath = Files.createTempFile("jpyrust_" + libName + "_", extension);
@@ -87,8 +86,23 @@ public class NativeLoader {
             LOGGER.log(System.Logger.Level.DEBUG, "Loaded native " + libName + " from " + tempPath.toAbsolutePath());
 
         } catch (Throwable e) {
-            throw new RuntimeException("Failed to load native library: " + libName, e);
+            throw new RuntimeException("Failed to load native library " + libName + ": " + e.getMessage(), e);
         }
+    }
+
+    static final List<String> CENTRAL_PLATFORMS = List.of("darwin-aarch64", "darwin-x86_64", "linux-aarch64",
+            "linux-aarch64-musl", "linux-x86_64", "linux-x86_64-musl", "windows-x86_64");
+
+    static String notFoundMessage(String platformDir, String filename, String[] triedPaths) {
+        String detected = "os.name=" + System.getProperty("os.name") + ", os.arch=" + System.getProperty("os.arch");
+        if (!CENTRAL_PLATFORMS.contains(platformDir)) {
+            return "JPyRust has no native library for " + platformDir + " (" + detected + "). Supported platforms: "
+                    + String.join(", ", CENTRAL_PLATFORMS) + ". To run on this machine, build the native library from source"
+                    + " (see docs/CONTRIBUTING.md).";
+        }
+        return "Native library " + filename + " for " + platformDir + " (" + detected + ") is not in this JAR."
+                + " The JAR from Maven Central (io.github.farmer0010:jpyrust) includes it; JitPack and source builds"
+                + " only include the libraries committed to the repository. Tried: " + String.join(", ", triedPaths);
     }
 
     // Alpine and other musl-based Linux distributions cannot load a glibc library, so they get their own build.
