@@ -52,7 +52,8 @@ class JPyRustAutoConfigurationTest {
                         "jpyrust.requirements=" + requirements,
                         "jpyrust.module-dirs=" + tasks,
                         "jpyrust.workers=2",
-                        "jpyrust.task-timeout=30s")
+                        "jpyrust.task-timeout=30s",
+                        "jpyrust.queue-timeout=5s")
                 .run(context -> {
                     JPyRustTemplate template = context.getBean(JPyRustTemplate.class);
                     assertThat(template.call("ECHO", "hello")).isEqualTo("hello");
@@ -70,8 +71,13 @@ class JPyRustAutoConfigurationTest {
                     }
                     assertThat(registry.get("jpyrust.calls").tag("task", "ECHO").tag("outcome", "success")
                             .timer().count()).isEqualTo(5);
-                    assertThat(context.getBean("jpyRustHealthIndicator", HealthIndicator.class).health().getStatus())
-                            .isEqualTo(Status.UP);
+                    assertThat(registry.get("jpyrust.workers").tag("state", "idle").gauge().value()).isEqualTo(2.0);
+                    assertThat(registry.get("jpyrust.workers").tag("state", "busy").gauge().value()).isEqualTo(0.0);
+                    assertThat(registry.get("jpyrust.calls.waiting").gauge().value()).isEqualTo(0.0);
+                    assertThat(registry.get("jpyrust.worker.failures").functionCounter().count()).isEqualTo(0.0);
+                    var health = context.getBean("jpyRustHealthIndicator", HealthIndicator.class).health();
+                    assertThat(health.getStatus()).isEqualTo(Status.UP);
+                    assertThat(health.getDetails()).containsEntry("workers", 2).containsEntry("idle", 2);
                 });
     }
 

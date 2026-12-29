@@ -28,6 +28,9 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.stream.Stream;
@@ -69,6 +72,9 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
     private String embeddingModel = "";
     private Duration startupTimeout = Duration.ofSeconds(600);
     private Duration taskTimeout = Duration.ofSeconds(300);
+    private Duration queueTimeout;
+    private final AtomicInteger waitingCalls = new AtomicInteger();
+    private final AtomicLong workerFailures = new AtomicLong();
     private int workerCount = 1;
     private int threadCount = 1;
     private Duration spinWait = Duration.ZERO;
@@ -174,6 +180,77 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         this.startupTimeout = startup;
         this.taskTimeout = task;
         return this;
+    }
+
+    public synchronized JPyRustBridge queueTimeout(Duration timeout) {
+        requireNotInitialized("queueTimeout");
+        if (timeout.isNegative() || timeout.isZero()) {
+            throw new IllegalArgumentException("queueTimeout must be positive");
+        }
+        this.queueTimeout = timeout;
+        return this;
+    }
+
+    public WorkerStats workerStats() {
+        lifecycleLock.readLock().lock();
+        try {
+            int slots = initialized && idleWorkers != null ? laneCount() : 0;
+            int idle = initialized && idleWorkers != null ? idleWorkers.size() : 0;
+            return new WorkerStats(slots, idle, waitingCalls.get(), workerFailures.get());
+        } finally {
+            lifecycleLock.readLock().unlock();
+        }
+    }
+
+    public Optional<String> statusIfIdle() {
+        if (remoteAddress != null) {
+            return Optional.of(sendTask("STATUS", "NONE"));
+        }
+        lifecycleLock.readLock().lock();
+        try {
+            if (!initialized) {
+                throw new IllegalStateException("JPyRustBridge is not initialized or already closed");
+            }
+            JPyRustBridge worker = idleWorkers.poll();
+            if (worker == null) {
+                return Optional.empty();
+            }
+            try {
+                byte[] reply = PlatformThreads.call(() -> worker.executeTask(workDir, "STATUS", java.util.UUID.randomUUID().toString(),
+                        "NONE", new byte[0]));
+                return Optional.of(new String(reply, java.nio.charset.StandardCharsets.UTF_8));
+            } catch (RuntimeException e) {
+                countFailure(e);
+                throw e;
+            } finally {
+                idleWorkers.add(worker);
+            }
+        } finally {
+            lifecycleLock.readLock().unlock();
+        }
+    }
+
+    private JPyRustBridge borrowWorker() throws InterruptedException {
+        waitingCalls.incrementAndGet();
+        try {
+            if (queueTimeout == null) {
+                return idleWorkers.take();
+            }
+            JPyRustBridge worker = idleWorkers.poll(queueTimeout.toNanos(), TimeUnit.NANOSECONDS);
+            if (worker == null) {
+                throw new WorkerBusyException("No Python worker became free within " + queueTimeout
+                        + "; all " + laneCount() + " are busy");
+            }
+            return worker;
+        } finally {
+            waitingCalls.decrementAndGet();
+        }
+    }
+
+    private void countFailure(RuntimeException e) {
+        if (e instanceof WorkerCrashedException || e instanceof WorkerTimeoutException) {
+            workerFailures.incrementAndGet();
+        }
     }
 
     public synchronized JPyRustBridge spinWait(Duration window) {
@@ -460,9 +537,12 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             if (!initialized) {
                 throw new IllegalStateException("JPyRustBridge is not initialized or already closed");
             }
-            JPyRustBridge worker = idleWorkers.take();
+            JPyRustBridge worker = borrowWorker();
             try {
                 return PlatformThreads.call(() -> action.apply(worker));
+            } catch (RuntimeException e) {
+                countFailure(e);
+                throw e;
             } finally {
                 idleWorkers.add(worker);
             }
@@ -646,13 +726,14 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             if (!initialized) {
                 throw new IllegalStateException("JPyRustBridge is not initialized or already closed");
             }
-            JPyRustBridge worker = idleWorkers.take();
+            JPyRustBridge worker = borrowWorker();
             try {
                 PlatformThreads.call(() -> {
                     worker.streamStart(taskName, java.util.UUID.randomUUID().toString(), args, input);
                     return null;
                 });
             } catch (RuntimeException e) {
+                countFailure(e);
                 idleWorkers.add(worker);
                 throw e;
             }
@@ -780,6 +861,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
             try {
                 return PlatformThreads.call(action);
             } catch (RuntimeException e) {
+                countFailure(e);
                 finish(e);
                 throw e;
             } finally {

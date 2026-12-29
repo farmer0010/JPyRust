@@ -1,8 +1,11 @@
 package com.jpyrust.spring;
 
 import com.jpyrust.JPyRustBridge;
+import com.jpyrust.WorkerStats;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.actuate.health.Health;
@@ -50,6 +53,9 @@ public class JPyRustAutoConfiguration {
             bridge.python(properties.getPython());
         }
         properties.getModuleDirs().forEach(bridge::moduleDir);
+        if (properties.getQueueTimeout() != null) {
+            bridge.queueTimeout(properties.getQueueTimeout());
+        }
         if (properties.getRemote() != null) {
             bridge.remote(properties.getRemote(), properties.getRemoteToken())
                     .remoteCompression(properties.isRemoteCompression());
@@ -82,6 +88,23 @@ public class JPyRustAutoConfiguration {
                     .register(registry)
                     .record(nanos, TimeUnit.NANOSECONDS);
         }
+
+        @Bean
+        @ConditionalOnMissingBean
+        JPyRustWorkerMetrics jpyRustWorkerMetrics(MeterRegistry registry, JPyRustBridge bridge) {
+            return new JPyRustWorkerMetrics(registry, bridge);
+        }
+    }
+
+    static Map<String, Object> healthDetails(JPyRustBridge bridge) {
+        WorkerStats stats = bridge.workerStats();
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("status", bridge.statusIfIdle().orElse("all workers busy"));
+        details.put("workers", stats.slots());
+        details.put("idle", stats.idle());
+        details.put("waiting", stats.waiting());
+        details.put("failures", stats.failures());
+        return details;
     }
 
     @Configuration(proxyBeanMethods = false)
@@ -93,7 +116,7 @@ public class JPyRustAutoConfiguration {
         HealthIndicator jpyRustHealthIndicator(JPyRustBridge bridge) {
             return () -> {
                 try {
-                    return Health.up().withDetail("status", bridge.sendTask("STATUS", "NONE")).build();
+                    return Health.up().withDetails(healthDetails(bridge)).build();
                 } catch (RuntimeException e) {
                     return Health.down(e).build();
                 }
@@ -111,7 +134,7 @@ public class JPyRustAutoConfiguration {
             return () -> {
                 try {
                     return org.springframework.boot.health.contributor.Health.up()
-                            .withDetail("status", bridge.sendTask("STATUS", "NONE")).build();
+                            .withDetails(healthDetails(bridge)).build();
                 } catch (RuntimeException e) {
                     return org.springframework.boot.health.contributor.Health.down(e).build();
                 }

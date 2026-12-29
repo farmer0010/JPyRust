@@ -141,6 +141,8 @@ class Boot4AutoConfigurationTest {
                     assertThat(context.getBean(JPyRustTemplate.class).call("ECHO", "hello")).isEqualTo("hello");
                     assertThat(context.getBean(MeterRegistry.class).get("jpyrust.calls")
                             .tag("task", "ECHO").tag("outcome", "success").timer().count()).isEqualTo(1);
+                    assertThat(context.getBean(MeterRegistry.class).get("jpyrust.workers").tag("state", "idle")
+                            .gauge().value()).isEqualTo(1.0);
                     assertThat(context.getBean("jpyRustHealthIndicator", HealthIndicator.class).health().getStatus())
                             .isEqualTo(Status.UP);
                 });

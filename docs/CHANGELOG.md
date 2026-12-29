@@ -1,6 +1,9 @@
 # Changelog
 
 * **Unreleased**
+    * **Feature:** `queueTimeout(Duration)` (starter: `jpyrust.queue-timeout`) limits how long a call waits for a free worker when all are busy; past it the call fails with the new `WorkerBusyException` instead of waiting forever. The default still waits.
+    * **Feature:** `workerStats()` returns the worker slots, idle slots, waiting calls and the worker crashes and timeouts seen so far, without taking a worker; `statusIfIdle()` sends `STATUS` only when a worker is free. The starter publishes them as the gauges `jpyrust.workers` (`state=idle|busy`) and `jpyrust.calls.waiting` and the counter `jpyrust.worker.failures`.
+    * **Behavior change:** The Actuator health check no longer waits for a worker. When every worker is busy it reports `all workers busy` and stays UP, so a liveness probe does not restart a pod that is only loaded; its details now include `workers`, `idle`, `waiting` and `failures`.
     * **Improvement:** When creating the venv or `pip install` fails during first-run provisioning, the exception now ends with the last 20 lines of the command's output (the missing wheel, the proxy or index error) instead of only "pip install failed". Provisioning also logs its steps at INFO (creating the venv, installing packages, each `Collecting` line from pip, done), so a long first run no longer looks stuck.
     * **Improvement:** When the bundled native library cannot be found, the error names the detected platform, `os.name` and `os.arch`, and either lists the supported platforms or says that the Maven Central JAR has the library while JitPack and source builds carry only the committed ones. The message is in the first line of the exception rather than in a nested cause.
     * **Improvement:** The Spring Boot starter ships `spring-configuration-metadata.json`, so IDEs complete and check the `jpyrust.*` properties.
