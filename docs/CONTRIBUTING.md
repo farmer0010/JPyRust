@@ -59,6 +59,7 @@ After changing `requirements.txt`, `python-core/extras/*.txt` or the Python vers
 
 - Branch from `main`.
 - Use a Conventional Commits prefix in the title: `feat:`, `fix:`, `docs:`, `test:`, `chore:`.
+- Add tests for new functionality and bug fixes in the same pull request, using the suites listed under [Build and test](#build-and-test).
 - Add an entry under **Unreleased** in both `docs/CHANGELOG.md` and `docs/CHANGELOG_KR.md` for user-visible changes. Mark behavior changes explicitly.
 - Do not commit locally built native binaries in a feature PR. Bundled binaries are replaced from CI artifacts in a separate PR.
 - Line endings are LF, enforced by `.gitattributes` (`.bat`/`.cmd`/`.ps1` stay CRLF).
