@@ -2,6 +2,7 @@
 
 * **Unreleased**
     * **Feature:** `-Djpyrust.python-mirror=<url>` (or `JPYRUST_PYTHON_MIRROR`) downloads CPython from a mirror of the python-build-standalone releases, laid out as `<mirror>/<release>/<file>`, for networks that cannot reach GitHub. The SHA-256 is still checked, so a mirror cannot swap the file.
+    * **Fix:** Bridges that set up the same instance, or download the same CPython, at the same time no longer corrupt each other's venv or download. They take turns through a `.lock` file in the instance directory and in `~/.jpyrust/cache`, across threads and processes, and the later one logs that it is waiting and then reuses the install.
 
 * **v4.4.0**
     * **Feature:** `FakeTaskCalls` is an in-memory `TaskCalls` for unit tests: register Java handlers per task with `on`, `onText` or `onStream`, pass it to code or to `TaskCalls.proxy(...)`, and read back `calls()`. It starts no Python worker.

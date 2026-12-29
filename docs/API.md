@@ -46,6 +46,8 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 
 `initialize(String workDirectory)` uses a different directory than `~/.jpyrust/<id>`. The longer `initialize(workDir, modelPath, confidence[, memoryKey[, whisperModelPath]])` overloads remain for 1.x code; prefer `model(...)` and `whisperModel(...)`.
 
+Bridges that set up the same instance directory, or download the same CPython into `~/.jpyrust/cache`, at the same time take turns, in one JVM or across processes (for example several pods or test JVMs on one shared home): the later one logs `Waiting for another process that is ...` and then reuses what the first one installed. The lock is a `.lock` file in that directory, released when the process exits, so a killed process does not leave it held.
+
 ## Threads in a worker
 
 `threads(n)` lets one Python process take n calls at once, each on its own Python thread, so a model loaded at startup is in memory once instead of once per process.
