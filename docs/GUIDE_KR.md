@@ -16,6 +16,7 @@ Java 애플리케이션에서 JPyRust를 설치하고, 초기화하고, 호출�
 - [멀티 인스턴스 사용법](#멀티-인스턴스-사용법)
 - [플랫폼별 참고사항](#플랫폼별-참고사항)
 - [Docker 이미지에 Python 미리 준비하기](#docker-이미지에-python-미리-준비하기)
+- [컨테이너와 Kubernetes에서 실행하기](#컨테이너와-kubernetes에서-실행하기)
 - [GPU 서버에서 워커 돌리기](#gpu-서버에서-워커-돌리기)
 - [벤치마크 직접 돌려보기](#벤치마크-직접-돌려보기)
 - [Python 작업 디버깅](#python-작업-디버깅)
@@ -197,6 +198,70 @@ ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 - **JPyRust 버전을 애플리케이션 의존성과 같게 하세요.** 버전이 다르면 내장 requirements가 달라 다시 설치할 수 있습니다.
 - **직접 만든 작업:** 애플리케이션의 `moduleDir(...)`, `requirements(...)`와 같게 `--module-dir`, `--requirements`를 넘기세요.
 - **모델 파일은 포함되지 않습니다.** 내장 작업은 처음 쓸 때 가중치를 내려받습니다(YOLO·Whisper 가중치, `llm`의 Hugging Face 모델). 이미지에 복사하거나 볼륨으로 마운트하세요.
+
+## 컨테이너와 Kubernetes에서 실행하기
+
+위 절처럼 이미지에 Python을 준비한 다음, 다음 네 가지를 확인하세요.
+
+**임의 UID와 읽기 전용 루트 파일 시스템.** JPyRust는 Python을 `~/.jpyrust`에 두고, `~`는 JVM의 `user.home`입니다. OpenShift처럼 `/etc/passwd`에 없는 UID로 실행하면 `user.home`이 `/`가 되어 `initialize()`가 `AccessDeniedException: /.jpyrust`로 실패합니다. 디렉터리를 고정하고, 그런 UID는 그룹 0으로 실행되므로 그룹에 쓰기 권한을 주세요:
+
+```dockerfile
+FROM eclipse-temurin:21-jre
+ADD --chmod=644 https://repo1.maven.org/maven2/io/github/farmer0010/jpyrust/4.3.0/jpyrust-4.3.0.jar /opt/jpyrust.jar
+ENV JAVA_TOOL_OPTIONS="-Duser.home=/opt/jpyrust-home"
+RUN java -jar /opt/jpyrust.jar setup --instance app --extras ml \
+    && chgrp -R 0 /opt/jpyrust-home && chmod -R g=u /opt/jpyrust-home
+COPY app.jar /app/app.jar
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+```
+
+이렇게 만든 이미지를 `--user 12345:0 --network none`으로 실행하면 브리지가 0.1초 안에 준비됐습니다. `initialize()`는 실행 중에도 씁니다. venv 옆 인스턴스 디렉터리의 워커 스크립트를 새로 풀어 놓고, `~/.jpyrust/shm`에 공유 메모리 세그먼트를 기록하고, 네이티브 라이브러리를 `java.io.tmpdir`에 풀어 놓습니다(실행 권한이 있어야 함). `readOnlyRootFilesystem: true`라면 `/opt/jpyrust-home`용 `emptyDir`를 init 컨테이너로 이미지 내용으로 채우고, `/tmp`용 `emptyDir`도 하나 주세요:
+
+```yaml
+initContainers:
+  - name: jpyrust-home
+    image: your-image
+    command: ["sh", "-c", "cp -R /opt/jpyrust-home/. /seed/"]
+    volumeMounts:
+      - { name: jpyrust-home, mountPath: /seed }
+containers:
+  - name: app
+    image: your-image
+    securityContext: { readOnlyRootFilesystem: true }
+    volumeMounts:
+      - { name: jpyrust-home, mountPath: /opt/jpyrust-home }
+      - { name: tmp, mountPath: /tmp }
+volumes:
+  - { name: jpyrust-home, emptyDir: {} }
+  - { name: tmp, emptyDir: {} }
+```
+
+venv는 자기 절대 경로를 가리키므로 볼륨은 이미지에서와 같은 경로에 마운트해야 합니다. `cp -a` 말고 `cp -R`을 쓰세요. root가 아닌 사용자는 볼륨 루트의 시간 정보를 보존하지 못하고, 그 때문에 init 컨테이너가 오류로 끝납니다.
+
+**공유 메모리.** 호출 데이터는 `/dev/shm`을 거치는데, Docker와 Kubernetes 파드의 기본값은 64MB입니다. 버퍼 하나는 남은 공간의 절반까지만 쓰므로, 더 큰 데이터는 파일로 넘어가 느려집니다. `docker run --shm-size=1g`로 늘리거나 Kubernetes에서는 이렇게 하세요:
+
+```yaml
+containers:
+  - volumeMounts:
+      - { name: dshm, mountPath: /dev/shm }
+volumes:
+  - name: dshm
+    emptyDir: { medium: Memory, sizeLimit: 1Gi }
+```
+
+메모리 기반 `emptyDir`는 컨테이너 메모리 한도에 포함됩니다.
+
+**Probe.** Spring Boot 스타터와 Actuator를 쓰면 `/actuator/health`에 `jpyRust` 컴포넌트가 생깁니다. 쉬는 워커에 `STATUS`를 보내고, 워커가 모두 바쁘면 기다리지 않고 `all workers busy`로 보고하며 UP을 유지하므로 부하가 걸린 파드가 재시작되지 않습니다. readiness 그룹에 넣고 liveness는 JVM에 맡기세요:
+
+```properties
+management.endpoint.health.probes.enabled=true
+management.endpoint.health.group.readiness.include=readinessState,jpyRust
+jpyrust.queue-timeout=2s
+```
+
+`queue-timeout`을 주면 워커가 모두 2초 동안 바쁠 때 호출이 `WorkerBusyException`을 던집니다. 이를 HTTP 503으로 응답하면 요청이 쌓이지 않고 클라이언트가 다시 시도합니다. 둘 다 4.3.0 다음 릴리스부터이며, 4.3.0의 헬스 체크는 쉬는 워커를 기다리고 `queue-timeout`이 없습니다. 이미지에 Python을 준비하지 않았다면 첫 `initialize()`가 애플리케이션이 시작되는 동안 설치하므로, 그만큼 여유를 둔 `startupProbe`를 주세요(torch는 수 분).
+
+**용량 산정.** `workers(n)`의 워커 하나하나가 import한 패키지와 모델을 따로 가진 Python 프로세스이므로, 메모리는 대략 워커 하나의 상주 크기의 n배입니다. 한도를 정하기 전에 워커 하나를 재 보세요. Micrometer 게이지 `jpyrust.workers`(`state=idle|busy`)와 `jpyrust.calls.waiting`을 보면 n이 모자란지 알 수 있습니다.
 
 ## GPU 서버에서 워커 돌리기
 
