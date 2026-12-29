@@ -1,5 +1,10 @@
 # 변경 이력
 
+* **Unreleased**
+    * **개선:** 첫 실행 프로비저닝에서 venv 생성이나 `pip install`이 실패하면 예외 끝에 명령 출력의 마지막 20줄(없는 wheel, 프록시나 인덱스 오류)이 붙습니다. 전에는 "pip install failed"만 나왔습니다. 프로비저닝 단계(venv 생성, 패키지 설치, pip의 `Collecting` 줄, 완료)도 INFO로 남겨서 오래 걸리는 첫 실행이 멈춘 것처럼 보이지 않습니다.
+    * **개선:** 번들 네이티브 라이브러리를 찾지 못하면 감지한 플랫폼과 `os.name`, `os.arch`를 알려 주고, 지원 플랫폼 목록을 보여 주거나 Maven Central JAR에는 있지만 JitPack과 소스 빌드에는 커밋된 것만 들어 있다고 안내합니다. 이 메시지가 중첩된 원인이 아니라 예외의 첫 줄에 나옵니다.
+    * **개선:** Spring Boot 스타터가 `spring-configuration-metadata.json`을 포함해서 IDE가 `jpyrust.*` 속성을 자동완성하고 검사합니다.
+
 * **v4.3.0**
     * **기능:** `remoteCompression(true)`(스타터: `jpyrust.remote-compression`)가 `remote(...)` 호출의 데이터를 양방향으로 Deflater의 가장 빠른 단계로 압축합니다. 앞 64KB가 90% 아래로 줄지 않는 데이터는 그대로 보냅니다. 10Mbit/s로 제한한 SSH 터널에서 1MB JSON이 3.2배, 8비트 이미지가 1.3배 빨리 돌아왔고, 계산에서 나온 float32 배열은 1~5% 안에서 그대로였습니다. 빠른 회선에서는 더 느려지므로 기본값은 꺼짐입니다. 압축하는 클라이언트는 이 버전 이상의 에이전트가 필요하고, 끈 클라이언트는 이전 에이전트에도 그대로 연결됩니다.
 

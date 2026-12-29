@@ -39,6 +39,8 @@ val springAi = "2.1.1"
 dependencies {
     api(project(":java-api"))
     compileOnly(platform(springBoot))
+    annotationProcessor(platform(springBoot))
+    annotationProcessor("org.springframework.boot:spring-boot-configuration-processor")
     compileOnly("org.springframework.boot:spring-boot-autoconfigure")
     compileOnly("org.springframework.boot:spring-boot-actuator")
     compileOnly("io.micrometer:micrometer-core")

@@ -143,7 +143,7 @@ A float32 array of 1,000,000 values, scaled in numpy and returned: 0.64 ms as `N
 
 ## 🚀 Quick Start
 
-### 1. Installation (Gradle)
+### 1. Installation (Gradle / Maven)
 
 From 2.0.0 the library is published to Maven Central:
 
@@ -152,6 +152,17 @@ dependencies {
     implementation("io.github.farmer0010:jpyrust:4.3.0")
     // Spring Boot: implementation("io.github.farmer0010:jpyrust-spring-boot-starter:4.3.0")
 }
+```
+
+Maven:
+
+```xml
+<dependency>
+    <groupId>io.github.farmer0010</groupId>
+    <artifactId>jpyrust</artifactId>
+    <version>4.3.0</version>
+</dependency>
+<!-- Spring Boot: artifactId jpyrust-spring-boot-starter -->
 ```
 
 JitPack keeps serving every tag (`com.github.farmer0010.JPyRust:JPyRust:<tag>`, or `com.github.farmer0010.JPyRust:jpyrust-spring-boot-starter:<tag>`, from `https://jitpack.io`); its JAR carries natives for Linux x86_64, macOS Apple Silicon and Windows x86_64 only.

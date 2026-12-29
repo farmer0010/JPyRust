@@ -143,7 +143,7 @@ float32 값 1,000,000개 배열을 numpy로 처리해 돌려받는 데 `NDArray`
 
 ## 🚀 빠른 시작 (Quick Start)
 
-### 1. 설치 (Gradle)
+### 1. 설치 (Gradle / Maven)
 
 2.0.0부터 Maven Central에 배포합니다.
 
@@ -152,6 +152,17 @@ dependencies {
     implementation("io.github.farmer0010:jpyrust:4.3.0")
     // Spring Boot: implementation("io.github.farmer0010:jpyrust-spring-boot-starter:4.3.0")
 }
+```
+
+Maven:
+
+```xml
+<dependency>
+    <groupId>io.github.farmer0010</groupId>
+    <artifactId>jpyrust</artifactId>
+    <version>4.3.0</version>
+</dependency>
+<!-- Spring Boot: artifactId jpyrust-spring-boot-starter -->
 ```
 
 JitPack도 모든 태그를 계속 제공합니다(`https://jitpack.io`의 `com.github.farmer0010.JPyRust:JPyRust:<tag>`, starter는 `com.github.farmer0010.JPyRust:jpyrust-spring-boot-starter:<tag>`). 다만 JitPack JAR에는 Linux x86_64, macOS Apple Silicon, Windows x86_64용 네이티브만 들어 있습니다.
