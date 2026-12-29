@@ -14,12 +14,24 @@ import org.springframework.ai.embedding.EmbeddingOptions;
 import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.ai.embedding.EmbeddingResponse;
 
+/**
+ * A Spring AI {@link EmbeddingModel} backed by the {@code embedding} extra: the model set with
+ * {@code jpyrust.embedding-model} runs in the Python workers and returns one float vector per text.
+ */
 public class JPyRustEmbeddingModel implements EmbeddingModel {
 
+    /**
+     * The task the {@code embedding} extra adds.
+     */
     public static final String TASK = "EMBED";
 
     private final TaskCalls calls;
 
+    /**
+     * Creates the model.
+     *
+     * @param calls where the {@code EMBED} calls go, usually the {@link com.jpyrust.spring.JPyRustTemplate} bean
+     */
     public JPyRustEmbeddingModel(TaskCalls calls) {
         this.calls = calls;
     }

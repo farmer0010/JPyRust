@@ -19,6 +19,12 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+/**
+ * Creates and initializes a {@link JPyRustBridge} from {@link JPyRustProperties} and a {@link JPyRustTemplate} over it.
+ * With Micrometer it adds call timers and worker-pool gauges, with Actuator a health indicator, and with Spring AI a chat
+ * model when {@code jpyrust.llm-model} is set and an embedding model when {@code jpyrust.embedding-model} is set. Each
+ * bean backs off when the application declares its own.
+ */
 @AutoConfiguration(afterName = {
         "org.springframework.boot.actuate.autoconfigure.metrics.CompositeMeterRegistryAutoConfiguration",
         "org.springframework.boot.actuate.autoconfigure.metrics.export.simple.SimpleMetricsExportAutoConfiguration",
@@ -27,6 +33,12 @@ import org.springframework.context.annotation.Configuration;
 @EnableConfigurationProperties(JPyRustProperties.class)
 public class JPyRustAutoConfiguration {
 
+    /**
+     * The bridge, initialized before the application starts and closed when the context closes.
+     *
+     * @param properties the {@code jpyrust.*} settings
+     * @return the initialized bridge
+     */
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean
     public JPyRustBridge jpyRustBridge(JPyRustProperties properties) {
@@ -68,6 +80,13 @@ public class JPyRustAutoConfiguration {
         return bridge;
     }
 
+    /**
+     * The template, reporting calls to the {@link CallObserver} bean if there is one.
+     *
+     * @param bridge the bridge
+     * @param observer the observer bean, if any
+     * @return the template
+     */
     @Bean
     @ConditionalOnMissingBean
     public JPyRustTemplate jpyRustTemplate(JPyRustBridge bridge, ObjectProvider<CallObserver> observer) {

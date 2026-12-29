@@ -9,16 +9,53 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * An immutable n-dimensional array that a task receives as a {@code numpy.ndarray} and can return as one. It is
+ * stored as a NumPy {@code .npy} buffer in little-endian, row-major (C) order, so it crosses to Python without conversion.
+ *
+ * <pre>{@code
+ * NDArray input = NDArray.of(new float[] {1, 2, 3, 4, 5, 6}, 2, 3);
+ * NDArray output = bridge.call("NORMALIZE", input, "");
+ * float[] values = output.toFloatArray();
+ * }</pre>
+ */
 public final class NDArray {
 
+    /**
+     * The element types an {@code NDArray} can hold, named after their NumPy dtypes.
+     */
     public enum DType {
+        /**
+         * {@code numpy.float32}, Java {@code float}.
+         */
         FLOAT32("<f4", 4),
+        /**
+         * {@code numpy.float64}, Java {@code double}.
+         */
         FLOAT64("<f8", 8),
+        /**
+         * {@code numpy.int8}, Java {@code byte}.
+         */
         INT8("|i1", 1),
+        /**
+         * {@code numpy.int16}, Java {@code short}.
+         */
         INT16("<i2", 2),
+        /**
+         * {@code numpy.int32}, Java {@code int}.
+         */
         INT32("<i4", 4),
+        /**
+         * {@code numpy.int64}, Java {@code long}.
+         */
         INT64("<i8", 8),
+        /**
+         * {@code numpy.uint8}, held in Java {@code byte}s read as unsigned; the usual type for image pixels.
+         */
         UINT8("|u1", 1),
+        /**
+         * {@code numpy.bool_}, Java {@code boolean}.
+         */
         BOOL("|b1", 1);
 
         private final String descr;
@@ -29,6 +66,11 @@ public final class NDArray {
             this.itemSize = itemSize;
         }
 
+        /**
+         * The size of one element.
+         *
+         * @return bytes per element
+         */
         public int itemSize() {
             return itemSize;
         }
@@ -73,36 +115,84 @@ public final class NDArray {
         this.offset = offset;
     }
 
+    /**
+     * Creates a {@link DType#FLOAT32} array from a copy of {@code values}.
+     *
+     * @param values the elements in row-major order
+     * @param shape the dimensions in row-major order; none means a one-dimensional array of all the values
+     * @return the array
+     * @throws IllegalArgumentException if the shape does not hold exactly {@code values.length} values
+     */
     public static NDArray of(float[] values, int... shape) {
         NDArray array = allocate(DType.FLOAT32, values.length, shape);
         array.buffer().asFloatBuffer().put(values);
         return array;
     }
 
+    /**
+     * Creates a {@link DType#FLOAT64} array from a copy of {@code values}.
+     *
+     * @param values the elements in row-major order
+     * @param shape the dimensions in row-major order; none means a one-dimensional array of all the values
+     * @return the array
+     * @throws IllegalArgumentException if the shape does not hold exactly {@code values.length} values
+     */
     public static NDArray of(double[] values, int... shape) {
         NDArray array = allocate(DType.FLOAT64, values.length, shape);
         array.buffer().asDoubleBuffer().put(values);
         return array;
     }
 
+    /**
+     * Creates a {@link DType#INT16} array from a copy of {@code values}.
+     *
+     * @param values the elements in row-major order
+     * @param shape the dimensions in row-major order; none means a one-dimensional array of all the values
+     * @return the array
+     * @throws IllegalArgumentException if the shape does not hold exactly {@code values.length} values
+     */
     public static NDArray of(short[] values, int... shape) {
         NDArray array = allocate(DType.INT16, values.length, shape);
         array.buffer().asShortBuffer().put(values);
         return array;
     }
 
+    /**
+     * Creates a {@link DType#INT32} array from a copy of {@code values}.
+     *
+     * @param values the elements in row-major order
+     * @param shape the dimensions in row-major order; none means a one-dimensional array of all the values
+     * @return the array
+     * @throws IllegalArgumentException if the shape does not hold exactly {@code values.length} values
+     */
     public static NDArray of(int[] values, int... shape) {
         NDArray array = allocate(DType.INT32, values.length, shape);
         array.buffer().asIntBuffer().put(values);
         return array;
     }
 
+    /**
+     * Creates a {@link DType#INT64} array from a copy of {@code values}.
+     *
+     * @param values the elements in row-major order
+     * @param shape the dimensions in row-major order; none means a one-dimensional array of all the values
+     * @return the array
+     * @throws IllegalArgumentException if the shape does not hold exactly {@code values.length} values
+     */
     public static NDArray of(long[] values, int... shape) {
         NDArray array = allocate(DType.INT64, values.length, shape);
         array.buffer().asLongBuffer().put(values);
         return array;
     }
 
+    /**
+     * Creates a {@link DType#BOOL} array from a copy of {@code values}.
+     *
+     * @param values the elements in row-major order
+     * @param shape the dimensions in row-major order; none means a one-dimensional array of all the values
+     * @return the array
+     * @throws IllegalArgumentException if the shape does not hold exactly {@code values.length} values
+     */
     public static NDArray of(boolean[] values, int... shape) {
         NDArray array = allocate(DType.BOOL, values.length, shape);
         for (int i = 0; i < values.length; i++) {
@@ -111,18 +201,44 @@ public final class NDArray {
         return array;
     }
 
+    /**
+     * Creates a {@link DType#UINT8} array from a copy of {@code values}, for example image pixels.
+     *
+     * @param values the elements in row-major order, read as unsigned
+     * @param shape the dimensions in row-major order; none means a one-dimensional array of all the values
+     * @return the array
+     * @throws IllegalArgumentException if the shape does not hold exactly {@code values.length} values
+     */
     public static NDArray ofUInt8(byte[] values, int... shape) {
         NDArray array = allocate(DType.UINT8, values.length, shape);
         System.arraycopy(values, 0, array.npy, array.offset, values.length);
         return array;
     }
 
+    /**
+     * Creates a {@link DType#INT8} array from a copy of {@code values}.
+     *
+     * @param values the elements in row-major order
+     * @param shape the dimensions in row-major order; none means a one-dimensional array of all the values
+     * @return the array
+     * @throws IllegalArgumentException if the shape does not hold exactly {@code values.length} values
+     */
     public static NDArray ofInt8(byte[] values, int... shape) {
         NDArray array = allocate(DType.INT8, values.length, shape);
         System.arraycopy(values, 0, array.npy, array.offset, values.length);
         return array;
     }
 
+    /**
+     * Creates an array from a copy of the remaining bytes of {@code data}, which must already be little-endian in
+     * row-major order. The buffer's position is not changed.
+     *
+     * @param dtype the element type
+     * @param data the element bytes
+     * @param shape the dimensions in row-major order; none means a one-dimensional array of all the values
+     * @return the array
+     * @throws IllegalArgumentException if the bytes are not a whole number of elements or do not fill the shape
+     */
     public static NDArray wrap(DType dtype, ByteBuffer data, int... shape) {
         if (data.remaining() % dtype.itemSize != 0) {
             throw new IllegalArgumentException(data.remaining() + " bytes is not a whole number of " + dtype + " items");
@@ -133,6 +249,12 @@ public final class NDArray {
         return array;
     }
 
+    /**
+     * Whether the bytes start like a NumPy {@code .npy} file. A task's result is an array when this is true.
+     *
+     * @param bytes the bytes to check
+     * @return {@code true} if they start with the {@code .npy} magic
+     */
     public static boolean isNpy(byte[] bytes) {
         if (bytes.length < MAGIC.length + 4) {
             return false;
@@ -145,6 +267,14 @@ public final class NDArray {
         return true;
     }
 
+    /**
+     * Reads a NumPy {@code .npy} buffer, such as the bytes of {@code numpy.save} or a task's array result. The bytes are not
+     * copied, so do not change them afterwards.
+     *
+     * @param npy the {@code .npy} bytes
+     * @return the array
+     * @throws JPyRustException if the bytes are not a {@code .npy} array of a supported dtype in C order
+     */
     public static NDArray fromNpy(byte[] npy) {
         if (!isNpy(npy)) {
             throw new JPyRustException("Not a NumPy .npy array (" + npy.length + " bytes)");
@@ -199,56 +329,117 @@ public final class NDArray {
         return new Header(dtype, shape, offset);
     }
 
+    /**
+     * The element type.
+     *
+     * @return the dtype
+     */
     public DType dtype() {
         return dtype;
     }
 
+    /**
+     * The array's dimensions.
+     *
+     * @return a copy of the shape
+     */
     public int[] shape() {
         return shape.clone();
     }
 
+    /**
+     * The number of dimensions.
+     *
+     * @return the length of the shape
+     */
     public int ndim() {
         return shape.length;
     }
 
+    /**
+     * The number of elements, the product of the shape.
+     *
+     * @return the element count
+     */
     public int size() {
         return count(shape);
     }
 
+    /**
+     * The element bytes, without copying them.
+     *
+     * @return a read-only little-endian view
+     */
     public ByteBuffer data() {
         return buffer().asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN);
     }
 
+    /**
+     * Copies the elements to a Java array in row-major order.
+     *
+     * @return the elements
+     * @throws IllegalStateException if the dtype is not {@link DType#FLOAT32}
+     */
     public float[] toFloatArray() {
         float[] out = new float[size()];
         typedBuffer(DType.FLOAT32).asFloatBuffer().get(out);
         return out;
     }
 
+    /**
+     * Copies the elements to a Java array in row-major order.
+     *
+     * @return the elements
+     * @throws IllegalStateException if the dtype is not {@link DType#FLOAT64}
+     */
     public double[] toDoubleArray() {
         double[] out = new double[size()];
         typedBuffer(DType.FLOAT64).asDoubleBuffer().get(out);
         return out;
     }
 
+    /**
+     * Copies the elements to a Java array in row-major order.
+     *
+     * @return the elements
+     * @throws IllegalStateException if the dtype is not {@link DType#INT16}
+     */
     public short[] toShortArray() {
         short[] out = new short[size()];
         typedBuffer(DType.INT16).asShortBuffer().get(out);
         return out;
     }
 
+    /**
+     * Copies the elements to a Java array in row-major order.
+     *
+     * @return the elements
+     * @throws IllegalStateException if the dtype is not {@link DType#INT32}
+     */
     public int[] toIntArray() {
         int[] out = new int[size()];
         typedBuffer(DType.INT32).asIntBuffer().get(out);
         return out;
     }
 
+    /**
+     * Copies the elements to a Java array in row-major order.
+     *
+     * @return the elements
+     * @throws IllegalStateException if the dtype is not {@link DType#INT64}
+     */
     public long[] toLongArray() {
         long[] out = new long[size()];
         typedBuffer(DType.INT64).asLongBuffer().get(out);
         return out;
     }
 
+    /**
+     * Copies the elements to a Java array in row-major order.
+     *
+     * @return the elements
+     * @throws IllegalStateException if the dtype is not {@link DType#BOOL}
+     */
     public boolean[] toBooleanArray() {
         typedBuffer(DType.BOOL);
         boolean[] out = new boolean[size()];
@@ -258,6 +449,12 @@ public final class NDArray {
         return out;
     }
 
+    /**
+     * Copies the elements of a {@link DType#UINT8} or {@link DType#INT8} array to a Java array in row-major order.
+     *
+     * @return the elements
+     * @throws IllegalStateException for any other dtype; use {@link #data()} for the raw bytes
+     */
     public byte[] toByteArray() {
         if (dtype != DType.UINT8 && dtype != DType.INT8) {
             throw new IllegalStateException("Array is " + dtype + ", not UINT8 or INT8; use data() for raw bytes");
@@ -265,6 +462,11 @@ public final class NDArray {
         return Arrays.copyOfRange(npy, offset, npy.length);
     }
 
+    /**
+     * The array as a NumPy {@code .npy} file, which {@code numpy.load} reads.
+     *
+     * @return a copy of the {@code .npy} bytes
+     */
     public byte[] toNpy() {
         return npy.clone();
     }

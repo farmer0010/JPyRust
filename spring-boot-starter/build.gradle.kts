@@ -114,3 +114,10 @@ tasks.register<me.champeau.gradle.japicmp.JapicmpTask>("apiCompat") {
     methodExcludes.set(apiCompatExcludes("methods"))
     fieldExcludes.set(apiCompatExcludes("fields"))
 }
+
+tasks.javadoc {
+    (options as StandardJavadocDocletOptions).apply {
+        addBooleanOption("Xdoclint:all", true)
+        addBooleanOption("Werror", true)
+    }
+}

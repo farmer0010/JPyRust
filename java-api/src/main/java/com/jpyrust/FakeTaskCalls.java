@@ -10,10 +10,33 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
 
+/**
+ * A {@link TaskCalls} for unit tests that answers from Java handlers instead of Python, so code that takes a
+ * {@code TaskCalls}, or a {@link TaskCalls#proxy(Class, TaskCalls) proxy} over one, can be tested without starting a worker.
+ * Task names are case-insensitive and an unregistered task throws {@link TaskFailedException}, as with a real worker.
+ *
+ * <pre>{@code
+ * FakeTaskCalls fake = new FakeTaskCalls().onText("SCORE", (text, args) -> "0.75");
+ * TextModel model = TaskCalls.proxy(TextModel.class, fake);
+ * assertEquals(0.75, model.score("a good day"));
+ * }</pre>
+ */
 public final class FakeTaskCalls implements TaskCalls {
 
+    /**
+     * A call the fake received.
+     *
+     * @param task the task name as the caller wrote it
+     * @param input the input bytes
+     * @param args the args
+     */
     public record Call(String task, byte[] input, String args) {
 
+        /**
+         * The input decoded as UTF-8.
+         *
+         * @return the input text
+         */
         public String inputText() {
             return new String(input, StandardCharsets.UTF_8);
         }
@@ -22,21 +45,47 @@ public final class FakeTaskCalls implements TaskCalls {
     private final Map<String, BiFunction<byte[], String, Stream<byte[]>>> handlers = new ConcurrentHashMap<>();
     private final List<Call> calls = new CopyOnWriteArrayList<>();
 
+    /**
+     * Answers {@code task} with a handler on bytes. Registering a task again replaces its handler.
+     *
+     * @param task the task name, case-insensitive
+     * @param handler takes the input and args, returns the result or throws a {@link JPyRustException}
+     * @return this fake
+     */
     public FakeTaskCalls on(String task, BiFunction<byte[], String, byte[]> handler) {
         handlers.put(key(task), (input, args) -> Stream.of(handler.apply(input, args)));
         return this;
     }
 
+    /**
+     * Answers {@code task} with a handler on UTF-8 text.
+     *
+     * @param task the task name, case-insensitive
+     * @param handler takes the input text and args, returns the result text
+     * @return this fake
+     */
     public FakeTaskCalls onText(String task, BiFunction<String, String, String> handler) {
         return on(task, (input, args) -> handler.apply(new String(input, StandardCharsets.UTF_8), args)
                 .getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * Answers {@code task} with a stream of values, for {@link #callStream(String, byte[], String)}.
+     *
+     * @param task the task name, case-insensitive
+     * @param handler takes the input and args, returns the values
+     * @return this fake
+     */
     public FakeTaskCalls onStream(String task, BiFunction<byte[], String, Stream<byte[]>> handler) {
         handlers.put(key(task), handler);
         return this;
     }
 
+    /**
+     * Every call received so far, in order.
+     *
+     * @return an unmodifiable copy
+     */
     public List<Call> calls() {
         return List.copyOf(calls);
     }

@@ -22,6 +22,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
+/**
+ * Serves a local bridge's workers to {@link JPyRustBridge#remote(String, String)} clients over TCP (experimental).
+ * {@code java -jar jpyrust.jar agent} starts one from the command line. The agent has no TLS: bind it to loopback and
+ * reach it through an SSH tunnel.
+ */
 public final class RemoteAgent implements AutoCloseable {
 
     private static final System.Logger LOGGER = System.getLogger(RemoteAgent.class.getName());
@@ -48,6 +53,16 @@ public final class RemoteAgent implements AutoCloseable {
         this.server = server;
     }
 
+    /**
+     * Starts accepting connections on a background thread.
+     *
+     * @param bridge an initialized bridge whose workers run the calls
+     * @param address where to listen; port 0 picks a free port
+     * @param token the secret clients must send, at least 16 characters
+     * @return the running agent
+     * @throws IOException if the address cannot be bound
+     * @throws IllegalArgumentException if the token is shorter than 16 characters
+     */
     public static RemoteAgent start(JPyRustBridge bridge, InetSocketAddress address, String token) throws IOException {
         if (token == null || token.length() < 16) {
             throw new IllegalArgumentException("The agent token must be at least 16 characters");
@@ -61,6 +76,11 @@ public final class RemoteAgent implements AutoCloseable {
         return agent;
     }
 
+    /**
+     * The address the agent listens on, with the actual port when it was started with port 0.
+     *
+     * @return the bound address
+     */
     public InetSocketAddress address() {
         return (InetSocketAddress) server.getLocalSocketAddress();
     }
@@ -69,6 +89,11 @@ public final class RemoteAgent implements AutoCloseable {
         return sessions.values().stream().mapToInt(session -> session.refs.size()).sum();
     }
 
+    /**
+     * Stops accepting connections and closes the open ones. The bridge stays open.
+     *
+     * @throws IOException if a socket fails to close
+     */
     @Override
     public void close() throws IOException {
         server.close();

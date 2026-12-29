@@ -11,6 +11,12 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * Collects arrays submitted one at a time into a batch and runs the task once per batch, from
+ * {@link JPyRustBridge#batcher(String)}. A batch is sent when it reaches {@link Builder#maxBatch(int)} items or
+ * {@link Builder#maxWait(Duration)} after its first item, whichever comes first; an array with a different shape or dtype
+ * starts a new batch. The task receives the arrays stacked along a new first axis and must return one row per input.
+ */
 public final class Batcher implements AutoCloseable {
 
     private final JPyRustBridge bridge;
@@ -41,6 +47,13 @@ public final class Batcher implements AutoCloseable {
         this.cleanable = JPyRustBridge.CLEANER.register(this, timer::shutdown);
     }
 
+    /**
+     * Adds an array to the current batch.
+     *
+     * @param item the input
+     * @return a future completed with this input's row of the task's result
+     * @throws IllegalStateException if the batcher is closed
+     */
     public synchronized CompletableFuture<NDArray> submit(NDArray item) {
         if (closed) {
             throw new IllegalStateException("Batcher for " + taskName + " is closed");
@@ -60,6 +73,9 @@ public final class Batcher implements AutoCloseable {
         return result;
     }
 
+    /**
+     * Sends the batch that is still collecting and stops the timer. Later {@link #submit(NDArray)} calls throw.
+     */
     @Override
     public synchronized void close() {
         if (!closed) {
@@ -119,6 +135,9 @@ public final class Batcher implements AutoCloseable {
         });
     }
 
+    /**
+     * Settings for a {@link Batcher}.
+     */
     public static final class Builder {
         private final JPyRustBridge bridge;
         private final String taskName;
@@ -131,6 +150,12 @@ public final class Batcher implements AutoCloseable {
             this.taskName = taskName;
         }
 
+        /**
+         * The most arrays in one batch. Default 32.
+         *
+         * @param size at least 1
+         * @return this builder
+         */
         public Builder maxBatch(int size) {
             if (size < 1) {
                 throw new IllegalArgumentException("maxBatch must be at least 1");
@@ -139,6 +164,12 @@ public final class Batcher implements AutoCloseable {
             return this;
         }
 
+        /**
+         * How long the first array of a batch waits for more. Default 5 ms.
+         *
+         * @param wait not negative
+         * @return this builder
+         */
         public Builder maxWait(Duration wait) {
             if (wait.isNegative()) {
                 throw new IllegalArgumentException("maxWait must not be negative");
@@ -147,12 +178,23 @@ public final class Batcher implements AutoCloseable {
             return this;
         }
 
+        /**
+         * The {@code args} every batch call gets. Default empty.
+         *
+         * @param args a single line of text
+         * @return this builder
+         */
         public Builder args(String args) {
             JPyRustBridge.requireSingleLine(args);
             this.args = args;
             return this;
         }
 
+        /**
+         * Creates the batcher.
+         *
+         * @return a new batcher; close it when done
+         */
         public Batcher build() {
             return new Batcher(this);
         }

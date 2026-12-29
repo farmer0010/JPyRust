@@ -87,14 +87,29 @@ public final class ArrayRef implements AutoCloseable {
         return NDArray.parseHeader(JPyRustBridge.refRead(pointer, 0, size));
     }
 
+    /**
+     * The element type.
+     *
+     * @return the dtype
+     */
     public NDArray.DType dtype() {
         return header.dtype();
     }
 
+    /**
+     * The array's dimensions.
+     *
+     * @return a copy of the shape
+     */
     public int[] shape() {
         return header.shape().clone();
     }
 
+    /**
+     * The number of elements, the product of the shape.
+     *
+     * @return the element count
+     */
     public int size() {
         int size = 1;
         for (int dimension : header.shape()) {
@@ -103,12 +118,23 @@ public final class ArrayRef implements AutoCloseable {
         return size;
     }
 
-    /** Copies the whole array to Java. */
+    /**
+     * Copies the whole array to Java.
+     *
+     * @return the array
+     */
     public NDArray fetch() {
         return NDArray.fromNpy(read(0, Math.toIntExact(length())));
     }
 
-    /** Copies {@code count} elements, starting at {@code start} in row-major order, as a one-dimensional array. */
+    /**
+     * Copies {@code count} elements, starting at {@code start} in row-major order, as a one-dimensional array.
+     *
+     * @param start the first element
+     * @param count how many elements
+     * @return the elements
+     * @throws IndexOutOfBoundsException if the range is outside the array
+     */
     public NDArray fetch(int start, int count) {
         if (start < 0 || count < 0 || count > size() - start) {
             throw new IndexOutOfBoundsException("range " + start + "+" + count + " of " + size() + " elements");
@@ -118,7 +144,9 @@ public final class ArrayRef implements AutoCloseable {
         return NDArray.wrap(dtype(), ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN), count);
     }
 
-    /** Frees the memory once calls that are using it have returned. */
+    /**
+     * Frees the memory once calls that are using it have returned.
+     */
     @Override
     public void close() {
         cleanable.clean();
