@@ -21,7 +21,7 @@ public class StatusController {
     @GetMapping("/status")
     public Map<String, Object> getStatus() {
         try {
-            String jsonResult = bridge.sendTask("STATUS", "NONE");
+            String jsonResult = bridge.statusIfIdle().orElse("{\"status\": \"BUSY\"}");
 
             if (jsonResult.startsWith("ERROR")) {
                 return Map.of("status", "DOWN", "error", jsonResult);

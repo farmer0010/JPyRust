@@ -113,7 +113,7 @@ sequenceDiagram
     Rust-->>Java: Return nativePtr (Handle)
 
     Note over Java, Py: Inference Phase (Loop)
-    Java->>Rust: processImage(ptr, image_bytes)
+    Java->>Rust: call("YOLO", image_bytes, args)
     Rust->>Rust: Write to Shared Memory
     Rust->>Py: Send Signal (IPC)
     Py->>Py: Read SHMEM -> YOLO Inference
@@ -242,11 +242,11 @@ try (Stream<String> tokens = bridge.callStream("TOKENS", "Once upon a time")) {
 
 The built-in AI tasks are opt-in **extras**. The default install is only `numpy`; enable an extra with `extras(...)` before `initialize()` and its Python dependencies are installed with it.
 
-| Extra | Tasks / Java methods | Installs | License note |
+| Extra | Tasks | Installs | License note |
 | --- | --- | --- | --- |
-| `vision` | `YOLO` (`processImage`), `EDGE_DETECT` (`processEdgeDetection`) | `ultralytics`, `torch`, `torchvision`, `opencv-python-headless` | `ultralytics` is **AGPL-3.0** |
-| `audio` | `WHISPER` (`processAudio`) | `openai-whisper`, `torch` | |
-| `ml` | `NLP_TEXTBLOB` (`processNlp`), `REGRESSION` (`processRegression`) | `pandas`, `scikit-learn`, `textblob` | |
+| `vision` | `YOLO`, `EDGE_DETECT` | `ultralytics`, `torch`, `torchvision`, `opencv-python-headless` | `ultralytics` is **AGPL-3.0** |
+| `audio` | `WHISPER` | `openai-whisper`, `torch` | |
+| `ml` | `NLP_TEXTBLOB`, `REGRESSION` | `pandas`, `scikit-learn`, `textblob` | |
 | `llm` | `LLM` (`callStream`), a Hugging Face chat model set with `llmModel(...)` | `transformers`, `torch` | the model's own license |
 | `embedding` | `EMBED`, text embeddings from a Hugging Face model set with `embeddingModel(...)` ([details](docs/API.md#embedding-extra)) | `transformers`, `torch` | the model's own license |
 
@@ -273,18 +273,15 @@ public class VisionService {
     public void startDetection() {
         // 1. Create independent instances for each camera
         JPyRustBridge cam1 = new JPyRustBridge("cam1").extras("vision");
-        JPyRustBridge cam2 = new JPyRustBridge("cam2").extras("vision");
+        JPyRustBridge cam2 = new JPyRustBridge("cam2").extras("vision").model("custom_model.pt", 0.25f);
 
-        // 2. Initialize with defaults (Spawns workers in ~/.jpyrust/camX)
+        // 2. Initialize (spawns workers in ~/.jpyrust/camX)
         cam1.initialize();
+        cam2.initialize();
 
-        // 2-1. (v1.3.1+) Initialize with a custom model & confidence threshold
-        cam2.initialize("/path/to/workdir", "custom_model.pt", 0.25f);
-
-        // 3. Process Images (Thread-Safe)
-        // arg: (imageData, length, width, height, channels)
-        byte[] result1 = cam1.processImage(imgData1, len1, 640, 480, 3);
-        byte[] result2 = cam2.processImage(imgData2, len2, 640, 480, 3);
+        // 3. Process images (thread-safe): encoded JPEG/PNG bytes, args "width height channels"
+        byte[] result1 = cam1.call("YOLO", jpeg1, "640 480 3");
+        byte[] result2 = cam2.call("YOLO", jpeg2, "640 480 3");
         
         System.out.println("Cam1 Result: " + new String(result1));
     }
@@ -301,14 +298,12 @@ import com.jpyrust.JPyRustBridge;
 public class SpeechService {
 
     public void startTranscription() {
-        JPyRustBridge stt = new JPyRustBridge("stt").extras("audio");
+        // A Whisper model name (e.g. "tiny", "base", "small") or a local .pt checkpoint path
+        JPyRustBridge stt = new JPyRustBridge("stt").extras("audio").whisperModel("tiny");
+        stt.initialize();
 
-        // Initialize with a Whisper model name (e.g. "tiny", "base", "small") or a local .pt checkpoint path.
-        // The trailing whisperModelPath argument is the only difference from the image-only overload.
-        stt.initialize("/path/to/workdir", "yolov8n.pt", 0.5f, "session-key", "tiny");
-
-        // arg: (audioData WAV bytes, length, sampleRate)
-        byte[] result = stt.processAudio(audioBuffer, audioLength, 16000);
+        // WAV bytes, args = sample rate
+        byte[] result = stt.call("WHISPER", wavBytes, "16000");
 
         // {"recognized_text": "...", "confidence": 0.87}
         System.out.println("Transcription: " + new String(result));

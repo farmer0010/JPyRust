@@ -1,5 +1,8 @@
 # Changelog
 
+* **Unreleased**
+    * **Deprecated:** The per-task methods `processImage`, `processAudio`, `processEdgeDetection`, `processNlp`, `processRegression`, `sendTask` and `runPythonRaw`, the `initialize` overloads that take a model path, and the public `log(level, message)` callback are marked `@Deprecated(since = "4.6.0", forRemoval = true)` and will be removed in 5.0. Each has a replacement, mostly `call(task, input, args)`; see [Deprecated in 4.6.0](COMPATIBILITY.md#deprecated-in-460). The built-in tasks and extras stay. `doctor` and `setup` now ask for the worker status through `statusIfIdle()`.
+
 * **v4.5.0**
     * **Tests:** The GraalVM native-image smoke test has a `LOG` step: a task writes to stderr and the line must reach the `com.jpyrust` logger, so the path where Rust calls `JPyRustBridge.log` from its own thread runs in a native image, and the native-image agent now records that JNI method, so CI fails if the native-image feature stops registering it.
     * **Feature:** `-Djpyrust.python-mirror=<url>` (or `JPYRUST_PYTHON_MIRROR`) downloads CPython from a mirror of the python-build-standalone releases, laid out as `<mirror>/<release>/<file>`, for networks that cannot reach GitHub. The SHA-256 is still checked, so a mirror cannot swap the file.

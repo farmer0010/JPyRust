@@ -8,8 +8,6 @@ import org.springframework.web.multipart.MultipartFile;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferByte;
-import java.nio.ByteBuffer;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/ai")
@@ -23,14 +21,8 @@ public class AIImageController {
 
     @PostMapping(value = "/process-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<byte[]> processImage(@RequestParam("file") MultipartFile file) {
-        String requestId = UUID.randomUUID().toString();
         try {
-            byte[] encoded = file.getBytes();
-            ByteBuffer directBuffer = ByteBuffer.allocateDirect(encoded.length);
-            directBuffer.put(encoded);
-            directBuffer.flip();
-
-            byte[] resultData = bridge.processImage(directBuffer, encoded.length, 0, 0, 3, requestId);
+            byte[] resultData = bridge.call("YOLO", file.getBytes(), "0 0 3");
             return ResponseEntity.ok(resultData);
         } catch (Exception e) {
             e.printStackTrace();
@@ -50,7 +42,7 @@ public class AIImageController {
             bgrImage.getGraphics().drawImage(inputImage, 0, 0, null);
 
             byte[] pixelData = ((DataBufferByte) bgrImage.getRaster().getDataBuffer()).getData();
-            byte[] resultData = bridge.processEdgeDetection(pixelData, bgrImage.getWidth(), bgrImage.getHeight(), 3);
+            byte[] resultData = bridge.call("EDGE_DETECT", pixelData, bgrImage.getWidth() + " " + bgrImage.getHeight() + " 3");
 
             if (resultData == null)
                 return ResponseEntity.internalServerError().build();

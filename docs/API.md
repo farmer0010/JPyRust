@@ -44,7 +44,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `embeddingModel(String nameOrPath)` | none | Hugging Face model id or local directory for the `embedding` extra. Each worker loads it at startup. |
 | `llmBackend(String backend)` | `transformers` | How the `llm` extra runs the model: `transformers` (PyTorch on CUDA, MPS or CPU) or `mlx` (Apple's mlx-lm, Apple Silicon only; `initialize()` throws elsewhere). See [MLX on Apple Silicon](#mlx-on-apple-silicon). |
 
-`initialize(String workDirectory)` uses a different directory than `~/.jpyrust/<id>`. The longer `initialize(workDir, modelPath, confidence[, memoryKey[, whisperModelPath]])` overloads remain for 1.x code; prefer `model(...)` and `whisperModel(...)`.
+`initialize(String workDirectory)` uses a different directory than `~/.jpyrust/<id>`. The longer `initialize(workDir, modelPath, confidence[, memoryKey[, whisperModelPath]])` overloads are deprecated since 4.6.0 and removed in 5.0; use `model(...)` and `whisperModel(...)`.
 
 Bridges that set up the same instance directory, or download the same CPython into `~/.jpyrust/cache`, at the same time take turns, in one JVM or across processes (for example several pods or test JVMs on one shared home): the later one logs `Waiting for another process that is ...` and then reuses what the first one installed. The lock is a `.lock` file in that directory, released when the process exits, so a killed process does not leave it held.
 
@@ -108,8 +108,8 @@ try (JPyRustBridge bridge = new JPyRustBridge("detector").remote("127.0.0.1:7070
 | `byte[] call(String task, byte[] input, String args)` | the task's output | `args` is a single line; line breaks throw `IllegalArgumentException`. |
 | `String call(String task, String input)` | UTF-8 output | Input is sent as UTF-8 bytes, `args` is empty. |
 | `CompletableFuture<byte[]> callAsync(String task, byte[] input, String args)` | future | Runs on a daemon thread pool sized to `workers`. |
-| `String sendTask(String task, String metadata)` | UTF-8 output | No input bytes; `metadata` is passed as `args`. |
-| `processImage`, `processAudio`, `processEdgeDetection`, `processNlp`, `processRegression` | output | Wrappers around the built-in extras' tasks. |
+| `String sendTask(String task, String metadata)` | UTF-8 output | Deprecated since 4.6.0, removed in 5.0: use `call(task, new byte[0], metadata)`, or `statusIfIdle()` for `STATUS`. |
+| `processImage`, `processAudio`, `processEdgeDetection`, `processNlp`, `processRegression` | output | Deprecated since 4.6.0, removed in 5.0: use `call("YOLO" / "WHISPER" / "EDGE_DETECT" / "NLP_TEXTBLOB" / "REGRESSION", input, args)` ([Deprecated in 4.6.0](COMPATIBILITY.md#deprecated-in-460)). |
 
 Task names are case-insensitive. Input and output have no fixed size limit: data goes through shared memory up to 256 MB (less on Linux if `/dev/shm` is small) and through files beyond that.
 

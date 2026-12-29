@@ -204,7 +204,7 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
 
     public Optional<String> statusIfIdle() {
         if (remoteAddress != null) {
-            return Optional.of(sendTask("STATUS", "NONE"));
+            return Optional.of(untracedText("STATUS", "NONE"));
         }
         lifecycleLock.readLock().lock();
         try {
@@ -386,14 +386,26 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         initialize(workDirectory, modelPath, confidence);
     }
 
+    /**
+     * @deprecated Set the model with {@link #model(String, float)} and call {@link #initialize(String)}.
+     */
+    @Deprecated(since = "4.6.0", forRemoval = true)
     public synchronized void initialize(String workDirectory, String modelPath, float confidence) {
         initialize(workDirectory, modelPath, confidence, newMemoryKey());
     }
 
+    /**
+     * @deprecated Set the model with {@link #model(String, float)} and call {@link #initialize(String)}; the shared-memory key is chosen automatically.
+     */
+    @Deprecated(since = "4.6.0", forRemoval = true)
     public synchronized void initialize(String workDirectory, String modelPath, float confidence, String memoryKey) {
         initialize(workDirectory, modelPath, confidence, memoryKey, whisperModelPath);
     }
 
+    /**
+     * @deprecated Set the models with {@link #model(String, float)} and {@link #whisperModel(String)} and call {@link #initialize(String)}; the shared-memory key is chosen automatically.
+     */
+    @Deprecated(since = "4.6.0", forRemoval = true)
     public synchronized void initialize(String workDirectory, String modelPath, float confidence, String memoryKey,
             String whisperModelPath) {
         if (initialized) {
@@ -478,6 +490,10 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return devices.isEmpty() ? "" : devices.get(worker);
     }
 
+    /**
+     * @deprecated Called by the native library to forward its log lines; it will not be public in 5.0. Configure the {@code com.jpyrust} logger instead.
+     */
+    @Deprecated(since = "4.6.0", forRemoval = true)
     public void log(String level, String msg) {
         System.Logger.Level loggerLevel = switch (level) {
             case "DEBUG" -> System.Logger.Level.DEBUG;
@@ -620,7 +636,15 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return results;
     }
 
+    /**
+     * @deprecated Use {@code new String(call(task, new byte[0], metadata), UTF_8)}, or {@link #statusIfIdle()} for {@code STATUS}.
+     */
+    @Deprecated(since = "4.6.0", forRemoval = true)
     public String sendTask(String taskType, String metadata) {
+        return untracedText(taskType, metadata);
+    }
+
+    private String untracedText(String taskType, String metadata) {
         String requestId = java.util.UUID.randomUUID().toString();
         byte[] result = invokeTask(taskType, requestId, metadata, new byte[0]);
         return new String(result, java.nio.charset.StandardCharsets.UTF_8);
@@ -957,35 +981,63 @@ public class JPyRustBridge implements AutoCloseable, TaskCalls {
         return bytes;
     }
 
+    /**
+     * @deprecated Use {@code call("YOLO", imageBytes, width + " " + height + " " + channels)}.
+     */
+    @Deprecated(since = "4.6.0", forRemoval = true)
     public byte[] processImage(ByteBuffer data, int length, int width, int height, int channels) {
         String requestId = java.util.UUID.randomUUID().toString();
         String metadata = width + " " + height + " " + channels;
         return invokeTask("YOLO", requestId, metadata, bytes(data, length));
     }
 
+    /**
+     * @deprecated Use {@code call("YOLO", imageBytes, width + " " + height + " " + channels)}.
+     */
+    @Deprecated(since = "4.6.0", forRemoval = true)
     public byte[] processImage(ByteBuffer data, int length, int width, int height, int channels, String requestId) {
         String metadata = width + " " + height + " " + channels;
         return invokeTask("YOLO", requestId, metadata, bytes(data, length));
     }
 
+    /**
+     * @deprecated Use {@code call("WHISPER", audioBytes, String.valueOf(sampleRate))}.
+     */
+    @Deprecated(since = "4.6.0", forRemoval = true)
     public byte[] processAudio(ByteBuffer data, int length, int sampleRate) {
         String requestId = java.util.UUID.randomUUID().toString();
         String metadata = String.valueOf(sampleRate);
         return invokeTask("WHISPER", requestId, metadata, bytes(data, length));
     }
 
+    /**
+     * @deprecated Use {@code call("EDGE_DETECT", pixels, width + " " + height + " " + channels)}.
+     */
+    @Deprecated(since = "4.6.0", forRemoval = true)
     public byte[] processEdgeDetection(byte[] imageData, int width, int height, int channels) {
         return call("EDGE_DETECT", imageData, width + " " + height + " " + channels);
     }
 
+    /**
+     * @deprecated Use {@code call("NLP_TEXTBLOB", text)}.
+     */
+    @Deprecated(since = "4.6.0", forRemoval = true)
     public String processNlp(String text) {
         return call("NLP_TEXTBLOB", text);
     }
 
+    /**
+     * @deprecated Use {@code call("REGRESSION", jsonPoints)}.
+     */
+    @Deprecated(since = "4.6.0", forRemoval = true)
     public String processRegression(String jsonPoints) {
         return call("REGRESSION", jsonPoints);
     }
 
+    /**
+     * @deprecated Starts a new Python process for every call; use {@link #call(String, byte[], String)} with a running worker.
+     */
+    @Deprecated(since = "4.6.0", forRemoval = true)
     public String runPythonRaw(ByteBuffer data, int length, int width, int height, int channels) {
         String requestId = java.util.UUID.randomUUID().toString();
         String inputFilePath = workDir + "/input_" + requestId + ".dat";

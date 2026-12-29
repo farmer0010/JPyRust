@@ -1,5 +1,8 @@
 # 변경 이력
 
+* **Unreleased**
+    * **Deprecated:** 작업별 메서드 `processImage`, `processAudio`, `processEdgeDetection`, `processNlp`, `processRegression`, `sendTask`, `runPythonRaw`와 모델 경로를 받는 `initialize` 오버로드, 공개 `log(level, message)` 콜백을 `@Deprecated(since = "4.6.0", forRemoval = true)`로 표시했고 5.0에서 제거합니다. 모두 대체 방법이 있으며 대부분 `call(task, input, args)`입니다. [4.6.0에서 deprecated된 API](COMPATIBILITY.md#deprecated-in-460)를 보세요. 내장 작업과 extras는 그대로 남습니다. `doctor`와 `setup`은 이제 `statusIfIdle()`로 워커 상태를 묻습니다.
+
 * **v4.5.0**
     * **테스트:** GraalVM native image 스모크 테스트에 `LOG` 단계를 넣었습니다. 작업이 stderr에 쓴 줄이 `com.jpyrust` 로거에 도착해야 하므로, Rust가 자기 스레드에서 `JPyRustBridge.log`를 부르는 경로가 native image에서 실행됩니다. native-image 에이전트도 이 JNI 메서드를 기록하게 되어, native-image feature가 등록을 빠뜨리면 CI가 실패합니다.
     * **기능:** `-Djpyrust.python-mirror=<url>`(또는 `JPYRUST_PYTHON_MIRROR`)로 GitHub에 닿지 않는 네트워크에서 python-build-standalone 릴리스의 미러(`<mirror>/<release>/<file>` 구조)에서 CPython을 받습니다. SHA-256은 그대로 검사하므로 미러가 파일을 바꿔치기할 수 없습니다.

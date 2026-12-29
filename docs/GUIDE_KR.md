@@ -97,45 +97,39 @@ public class TextService {
 // 1. 기본값: model=yolov8n.pt, confidence=0.5, 작업 디렉터리=~/.jpyrust/<instanceId>
 bridge.initialize();
 
-// 2. 커스텀 작업 디렉터리, 모델/신뢰도는 기본값
+// 2. 커스텀 작업 디렉터리
 bridge.initialize("/var/lib/myapp/cam1");
 
-// 3. 커스텀 모델 + 신뢰도 임계값 (v1.3.1+)
-bridge.initialize("/var/lib/myapp/cam1", "custom_model.pt", 0.25f);
-
-// 4. 공유 메모리 세션 키까지 전부 직접 지정
-bridge.initialize("/var/lib/myapp/cam1", "custom_model.pt", 0.25f, "my-session-key");
+// 3. 커스텀 모델 + 신뢰도 임계값, initialize() 전에 지정
+bridge.model("custom_model.pt", 0.25f).initialize("/var/lib/myapp/cam1");
 ```
 
-`modelPath`는 Python 쪽 Ultralytics `YOLO(...)` 생성자가 그대로 받는 값입니다 — `.pt` 파일 절대경로거나, Ultralytics가 알아서 받아올 수 있는 모델 이름이면 됩니다. 모델 로드에 실패해도 JPyRust가 죽지는 않습니다 — YOLO 탐지 호출이 그냥 빈 탐지 결과(`{"detections": []}`)를 반환할 뿐입니다.
+더 긴 `initialize(workDir, modelPath, confidence[, memoryKey[, whisperModelPath]])` 오버로드는 4.6.0부터 deprecated이고 5.0에서 제거됩니다. 대신 `model(...)`과 `whisperModel(...)`을 쓰세요. 공유 메모리 키는 자동으로 정해집니다.
+
+`modelPath`는 Python`modelPath`는 Python 쪽 Ultralytics `YOLO(...)` 생성자가 그대로 받는 값입니다 — `.pt` 파일 절대경로거나, Ultralytics가 알아서 받아올 수 있는 모델 이름이면 됩니다. 모델 로드에 실패해도 JPyRust가 죽지는 않습니다 — YOLO 탐지 호출이 그냥 빈 탐지 결과(`{"detections": []}`)를 반환할 뿐입니다.
 
 `initialize()`는 인스턴스당 멱등적입니다: 같은 `JPyRustBridge` 객체에 두 번 호출해도 두 번째 호출은 아무 일도 하지 않습니다.
 
 ## 태스크 종류
 
-이 내장 태스크들은 JPyRust 초기 버전부터 있던 것이고 `vision`이나 `ml` extras가 필요합니다. 새 코드는 [기본 사용법](#기본-사용법)처럼 직접 작업을 등록하세요. 각 태스크 종류는 `JPyRustBridge`에 각자의 public 메서드가 있습니다. 내부적으로는 전부 같은 네이티브 `executeTask` 호출을 거치고, 상시 대기 데몬이 태스크 이름으로 분기합니다.
+이 내장 태스크들은 JPyRust 초기 버전부터 있던 것이고 `vision`, `audio`, `ml` extras가 필요합니다. 새 코드는 [기본 사용법](#기본-사용법)처럼 직접 작업을 등록하세요. 다른 작업처럼 `call(task, input, args)`로 부르면 됩니다. 예전의 작업별 메서드(`processImage`, `processAudio`, `processEdgeDetection`, `processNlp`, `processRegression`)는 4.6.0부터 deprecated이고 5.0에서 제거됩니다.
 
 ### YOLO 객체 탐지
 
 ```java
-byte[] result = bridge.processImage(directBuffer, length, width, height, channels);
+byte[] jpeg = Files.readAllBytes(Path.of("frame.jpg"));
+byte[] result = bridge.call("YOLO", jpeg, "0 0 3");
 // -> {"detections": [{"bbox": [x, y, w, h], "label": "person", "score": 0.87}, ...]}
 ```
 
-`processImage`는 인코딩된 이미지(JPEG/PNG 바이트, 즉 `.jpg` 파일을 그대로 읽은 바이트)를 기대합니다. 원본 픽셀 배열이 아닙니다. OpenCV `imdecode`로 디코딩하므로 `width`/`height`/`channels`는 쓰이지 않고 `0`을 넘겨도 됩니다. `ByteBuffer`는 반드시 direct 버퍼(`ByteBuffer.allocateDirect(...)`)여야 합니다. 네이티브 쪽이 메모리 주소로 직접 읽기 때문입니다.
-
-직접 요청 ID를 지정할 수 있는 오버로드도 있습니다(로그/트레이스 연결에 유용):
-
-```java
-byte[] result = bridge.processImage(directBuffer, length, width, height, channels, myRequestId);
-```
+`YOLO`는 인코딩된 이미지(JPEG/PNG 바이트, 즉 `.jpg` 파일을 그대로 읽은 바이트)를 기대합니다. 원본 픽셀 배열이 아닙니다. OpenCV `imdecode`로 디코딩하므로 `"가로 세로 채널"` 인자는 쓰이지 않고 `"0 0 3"`을 넘겨도 됩니다.
 
 ### 엣지 검출
 
-`processImage`와 달리 이 메서드는 **원본 픽셀 바이트**(인코딩된 JPEG/PNG 아님)를 기대합니다 — `width`/`height`/`channels`로 버퍼를 어떻게 해석할지 알려주면, OpenCV Canny 필터를 돌려서 인코딩된 JPEG를 반환합니다.
+`YOLO`와 달리 이 작업은 **원본 픽셀 바이트**(인코딩된 JPEG/PNG 아님)를 기대합니다. `"가로 세로 채널"` 인자로 버퍼를 어떻게 해석할지 알려주면, OpenCV Canny 필터를 돌려서 인코딩된 JPEG를 반환합니다.
 
 ```java
-byte[] jpegResult = bridge.processEdgeDetection(rawPixelBytes, width, height, channels);
+byte[] jpegResult = bridge.call("EDGE_DETECT", rawPixelBytes, width + " " + height + " " + channels);
 ```
 
 ### NLP 감성 분석
@@ -143,7 +137,7 @@ byte[] jpegResult = bridge.processEdgeDetection(rawPixelBytes, width, height, ch
 Python 쪽에서 `pandas`/`scikit-learn`/`TextBlob`으로 처리합니다.
 
 ```java
-String result = bridge.processNlp("This library saved me a ton of latency!");
+String result = bridge.call("NLP_TEXTBLOB", "This library saved me a ton of latency!");
 // -> "POSITIVE (Polarity: 0.62)"
 ```
 
@@ -151,7 +145,7 @@ String result = bridge.processNlp("This library saved me a ton of latency!");
 
 ```java
 String points = "[[1,2],[2,4],[3,6]]"; // [x, y] 쌍의 배열
-String result = bridge.processRegression(points);
+String result = bridge.call("REGRESSION", points);
 // -> "Slope: 2.0000, Intercept: 0.0000"
 ```
 

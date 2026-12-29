@@ -23,13 +23,13 @@ public class AIController {
 
     @PostMapping("/nlp")
     public Map<String, Object> analyzeSentiment(@RequestBody String text) {
-        String result = bridge.processNlp(text);
+        String result = bridge.call("NLP_TEXTBLOB", text);
         return Map.of("result", result);
     }
 
     @PostMapping("/regression")
     public Map<String, Object> performRegression(@RequestBody String jsonPoints) {
-        String result = bridge.processRegression(jsonPoints);
+        String result = bridge.call("REGRESSION", jsonPoints);
         return Map.of("result", result);
     }
 }

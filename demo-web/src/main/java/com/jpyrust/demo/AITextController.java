@@ -31,7 +31,7 @@ public class AITextController {
         long startTime = System.nanoTime();
 
         try {
-            String result = bridge.processNlp(text);
+            String result = bridge.call("NLP_TEXTBLOB", text);
 
             long elapsed = (System.nanoTime() - startTime) / 1_000_000;
 
