@@ -1,6 +1,7 @@
 # Changelog
 
 * **Unreleased**
+    * **Feature:** `FakeTaskCalls` is an in-memory `TaskCalls` for unit tests: register Java handlers per task with `on`, `onText` or `onStream`, pass it to code or to `TaskCalls.proxy(...)`, and read back `calls()`. It starts no Python worker.
     * **Feature:** `queueTimeout(Duration)` (starter: `jpyrust.queue-timeout`) limits how long a call waits for a free worker when all are busy; past it the call fails with the new `WorkerBusyException` instead of waiting forever. The default still waits.
     * **Feature:** `workerStats()` returns the worker slots, idle slots, waiting calls and the worker crashes and timeouts seen so far, without taking a worker; `statusIfIdle()` sends `STATUS` only when a worker is free. The starter publishes them as the gauges `jpyrust.workers` (`state=idle|busy`) and `jpyrust.calls.waiting` and the counter `jpyrust.worker.failures`.
     * **Behavior change:** The Actuator health check no longer waits for a worker. When every worker is busy it reports `all workers busy` and stays UP, so a liveness probe does not restart a pod that is only loaded; its details now include `workers`, `idle`, `waiting` and `failures`.
