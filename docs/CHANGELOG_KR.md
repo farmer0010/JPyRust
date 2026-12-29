@@ -1,6 +1,9 @@
 # 변경 이력
 
 * **Unreleased**
+    * **기능:** `queueTimeout(Duration)`(스타터: `jpyrust.queue-timeout`)으로 워커가 모두 바쁠 때 호출이 빈 워커를 기다리는 시간을 제한합니다. 시간을 넘기면 무한정 기다리지 않고 새 `WorkerBusyException`으로 실패합니다. 기본값은 지금처럼 기다립니다.
+    * **기능:** `workerStats()`가 워커를 점유하지 않고 워커 슬롯 수, 쉬는 슬롯 수, 기다리는 호출 수, 지금까지의 워커 크래시·타임아웃 횟수를 돌려줍니다. `statusIfIdle()`은 쉬는 워커가 있을 때만 `STATUS`를 보냅니다. 스타터는 이 값을 게이지 `jpyrust.workers`(`state=idle|busy`), `jpyrust.calls.waiting`과 카운터 `jpyrust.worker.failures`로 내보냅니다.
+    * **동작 변경:** Actuator 헬스 체크가 더 이상 워커를 기다리지 않습니다. 워커가 모두 바쁘면 `all workers busy`로 보고하고 UP을 유지하므로, 부하가 걸렸을 뿐인 파드를 liveness probe가 재시작하지 않습니다. 상세 정보에 `workers`, `idle`, `waiting`, `failures`가 들어갑니다.
     * **개선:** 첫 실행 프로비저닝에서 venv 생성이나 `pip install`이 실패하면 예외 끝에 명령 출력의 마지막 20줄(없는 wheel, 프록시나 인덱스 오류)이 붙습니다. 전에는 "pip install failed"만 나왔습니다. 프로비저닝 단계(venv 생성, 패키지 설치, pip의 `Collecting` 줄, 완료)도 INFO로 남겨서 오래 걸리는 첫 실행이 멈춘 것처럼 보이지 않습니다.
     * **개선:** 번들 네이티브 라이브러리를 찾지 못하면 감지한 플랫폼과 `os.name`, `os.arch`를 알려 주고, 지원 플랫폼 목록을 보여 주거나 Maven Central JAR에는 있지만 JitPack과 소스 빌드에는 커밋된 것만 들어 있다고 안내합니다. 이 메시지가 중첩된 원인이 아니라 예외의 첫 줄에 나옵니다.
     * **개선:** Spring Boot 스타터가 `spring-configuration-metadata.json`을 포함해서 IDE가 `jpyrust.*` 속성을 자동완성하고 검사합니다.

@@ -22,6 +22,7 @@ public class JPyRustProperties {
     private int threads = 1;
     private Duration startupTimeout = Duration.ofSeconds(600);
     private Duration taskTimeout = Duration.ofSeconds(300);
+    private Duration queueTimeout;
     private String model = "yolov8n.pt";
     private float confidence = 0.5f;
     private String whisperModel = "";
@@ -127,6 +128,14 @@ public class JPyRustProperties {
 
     public void setTaskTimeout(Duration taskTimeout) {
         this.taskTimeout = taskTimeout;
+    }
+
+    public Duration getQueueTimeout() {
+        return queueTimeout;
+    }
+
+    public void setQueueTimeout(Duration queueTimeout) {
+        this.queueTimeout = queueTimeout;
     }
 
     public String getModel() {

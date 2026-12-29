@@ -37,6 +37,7 @@ try (JPyRustBridge bridge = new JPyRustBridge("orders")   // instance id: names 
 | `devices(String... devices)` | none | One worker per entry, each pinned to a device: `"cuda:N"` sets `CUDA_VISIBLE_DEVICES=N` for that worker (the task always sees `cuda:0`), `"mps"` runs on the Apple Silicon GPU (repeat it for several workers sharing that GPU), `"cpu"` hides every GPU. Replaces `workers(n)`; the later of the two calls wins. |
 | `torch(String build)` | `"default"` | Which torch build pip installs when the requirements include `torch`: `"default"` (PyPI), `"cpu"`, a CUDA build such as `"cu121"`, a ROCm build such as `"rocm6.2"`, or `"auto"` (the newest CUDA build the NVIDIA driver supports and that is published for the pinned torch version; `cpu` without an NVIDIA GPU; `default` on macOS). A change rebuilds the venv. |
 | `timeouts(Duration startup, Duration task)` | 600 s, 300 s | Startup covers interpreter start and module import (model loading). A task that exceeds its timeout kills the worker. |
+| `queueTimeout(Duration)` | none: wait | How long a call waits for a free worker when all are busy; past it the call fails with `WorkerBusyException`, so a server can answer 503 instead of piling up requests. `workerStats()` reports the slots, idle slots, waiting calls and worker crashes and timeouts so far, and `statusIfIdle()` sends `STATUS` only when a worker is free, without waiting. |
 | `model(String path, float confidence)` | `yolov8n.pt`, 0.5 | YOLO model and threshold for the `vision` extra. |
 | `whisperModel(String path)` | none | Whisper model name or checkpoint for the `audio` extra. |
 | `llmModel(String nameOrPath)` | none | Hugging Face model id or local directory for the `llm` extra. Each worker loads it at startup, in float16 on a GPU and float32 on CPU. |
@@ -290,6 +291,7 @@ All are unchecked.
 | `TaskFailedException` | The Python task raised; the message carries `ExceptionType: message` and the last frames that raised it, such as `(score_tasks.py:14 in score > features.py:30 in parse)` | Keeps running |
 | `WorkerTimeoutException` | The task exceeded the task timeout, or startup exceeded the startup timeout | Killed; respawned on the next call |
 | `WorkerCrashedException` | The process exited or died (segfault, `os._exit`, OOM kill) | Respawned on the next call |
+| `WorkerBusyException` | No worker became free within `queueTimeout(...)` | Untouched; the call never reached Python |
 | `GpuOutOfMemoryException` | The task raised CUDA `OutOfMemoryError` or MPS `out of memory`; a subclass of `TaskFailedException` | Restarted, so the next call starts with free GPU memory |
 | `JPyRustException` | Base class; also thrown for provisioning failures (`Failed to initialize JPyRustBridge`) and invalid buffers | — |
 
@@ -478,6 +480,7 @@ jpyrust:
 | `jpyrust.devices` | none | `devices(...)`, a list |
 | `jpyrust.torch` | `default` | `torch(String)` |
 | `jpyrust.startup-timeout`, `jpyrust.task-timeout` | `600s`, `300s` | `timeouts(...)` |
+| `jpyrust.queue-timeout` | none | `queueTimeout(Duration)` |
 | `jpyrust.model`, `jpyrust.confidence` | `yolov8n.pt`, `0.5` | `model(...)` |
 | `jpyrust.whisper-model` | none | `whisperModel(...)` |
 | `jpyrust.llm-model` | none | `llmModel(...)` |
@@ -487,7 +490,7 @@ jpyrust:
 | `jpyrust.remote`, `jpyrust.remote-token` | none | `remote(...)` |
 | `jpyrust.remote-compression` | `false` | `remoteCompression(boolean)` |
 
-Inject `JPyRustTemplate` for `call(...)` and `callAsync(...)`. With Micrometer on the classpath every call records the timer `jpyrust.calls` (tags `task`, `outcome`), and with Actuator `/actuator/health` gets a `jpyRust` component that sends `STATUS` to a worker.
+Inject `JPyRustTemplate` for `call(...)` and `callAsync(...)`. With Micrometer on the classpath every call records the timer `jpyrust.calls` (tags `task`, `outcome`), and the gauges `jpyrust.workers` (tag `state`: `idle`, `busy`) and `jpyrust.calls.waiting` and the counter `jpyrust.worker.failures` (crashes and timeouts) follow the pool. With Actuator `/actuator/health` gets a `jpyRust` component with the same numbers that sends `STATUS` to a free worker; when every worker is busy it reports `all workers busy` and stays UP instead of waiting, so a liveness probe does not restart a pod that is only loaded.
 
 ### Spring AI
 
