@@ -143,10 +143,11 @@ tasks.named<org.cyclonedx.gradle.CyclonedxDirectTask>("cyclonedxDirectBom") {
 }
 
 tasks.javadoc {
+    exclude("com/jpyrust/internal/**")
     (options as StandardJavadocDocletOptions).apply {
         addBooleanOption("Xdoclint:all", true)
         addBooleanOption("Werror", true)
-        addStringOption("-show-packages", "exported")
         addBooleanOption("Xdoclint/package:com.jpyrust", true)
+        addStringOption("-source-path", file("src/main/java").path)
     }
 }
